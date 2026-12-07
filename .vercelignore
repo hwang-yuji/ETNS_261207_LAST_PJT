@@ -8,4 +8,5 @@ welfare/instance
 welfare/uploads
 welfare/backups
 welfare/tests
+/scripts
 **/__pycache__

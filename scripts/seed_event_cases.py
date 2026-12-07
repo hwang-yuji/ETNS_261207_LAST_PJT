@@ -1,0 +1,509 @@
+"""경조사 신청 예시 사례 넣기 (관리자 심사 연습용).
+
+여러 부서·직급의 예시 임직원과 경조사 신청 사례를 만듭니다. 다시 실행하면 없는 사례만 넣고,
+심사 대기 중인 사례가 반송(보완요청)·반려로 바뀌었으면 그 처리만 반영합니다.
+각 사례는 관리자 심사 4단계 중 하나를 연습할 수 있게 짜여 있습니다.
+
+  1. 지원 대상(자격 요건, 중복 수혜 여부) 확인
+  2. 개인별 잔여 지원 한도·지원 가능 금액 확인
+  3. 필수 증빙서류 첨부 여부와 서류 내용(일자·금액·대상자) 검토
+  4. 승인 또는 반려·보완 요청
+
+사용법 (프로젝트 폴더에서):
+    .venv\\Scripts\\python.exe scripts\\seed_event_cases.py              # 내 PC SQLite
+    .venv\\Scripts\\python.exe scripts\\seed_event_cases.py --supabase   # 배포 DB(Supabase)
+    ... --reset   # 예시 사례를 지우고 다시 넣기
+    ... --remove  # 예시 사례만 지우기
+
+예시 임직원 사번은 모두 'S26'으로 시작합니다. 비밀번호는 무작위 값이라 로그인할 수 없고,
+직원 화면을 보고 싶으면 관리자 화면에서 비밀번호를 초기화하면 됩니다.
+"""
+import argparse
+import secrets
+import sys
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from werkzeug.security import generate_password_hash  # noqa: E402
+
+PREFIX = "S26"
+
+EMPLOYEES = [
+    # 사번, 이름, 부서, 직급, 입사일
+    ("S2601", "김민준", "개발팀", "대리", "2021-03-02"),
+    ("S2602", "이서연", "인사팀", "과장", "2018-07-16"),
+    ("S2603", "박지훈", "영업팀", "차장", "2015-01-05"),
+    ("S2604", "최유진", "경영지원팀", "사원", "2025-02-03"),
+    ("S2605", "정해진", "영업팀", "부장", "2009-09-01"),
+    ("S2606", "강도윤", "개발팀", "사원", "2024-08-19"),
+    ("S2607", "윤채원", "경영지원팀", "차장", "2012-04-09"),
+    ("S2608", "한예린", "영업팀", "사원", "2023-11-06"),
+    ("S2609", "오준서", "개발팀", "과장", "2017-05-22"),
+    ("S2610", "서지안", "인사팀", "사원", "2022-01-10"),
+    ("S2611", "임도현", "개발팀", "대리", "2020-10-12"),
+    ("S2612", "문가은", "경영지원팀", "대리", "2019-06-03"),
+    ("S2613", "배준호", "영업팀", "과장", "2016-02-15"),
+    ("S2614", "노경수", "인사팀", "부장", "2008-03-03"),
+    ("S2615", "장서윤", "영업팀", "대리", "2021-07-05"),
+]
+
+RRN_RETURN = ("증빙서류에 주민등록번호 뒷자리가 가려지지 않은 채 노출되어 있습니다. "
+              "개인정보 보호를 위해 주민등록번호 뒷자리를 가린(마스킹) 서류로 다시 제출해 주세요. "
+              "(발급 시 '주민등록번호 뒷자리 비공개' 선택 가능)")
+
+
+def missing_docs_reason(missing, required):
+    """필수 증빙서류가 1가지라도 빠졌을 때의 반송 사유."""
+    last = missing[-1][-1]
+    josa = "이" if "가" <= last <= "힣" and (ord(last) - 0xAC00) % 28 else "가"   # 받침 있으면 '이'
+    return (f"필수 증빙서류 중 {', '.join(missing)}{josa} 누락되어 반송합니다. "
+            f"누락된 서류를 첨부해 다시 제출해 주세요. (이 항목의 필수 서류: {required})")
+
+# 증빙 PDF는 영문으로 적습니다(기본 PDF 글꼴에 한글이 없어서). 줄 목록.
+CASES = [
+    {
+        "emp": "S2601", "policy": ("결혼", "본인"), "event_date": "2026-11-28",
+        "status": "SUBMITTED", "submitted_at": "2026-12-01 09:12:44",
+        "reason": "본인 결혼(2026-11-28, 서울 강남구 예식장). 청첩장과 혼인관계증명서 첨부합니다.",
+        "docs": [
+            ("청첩장.pdf", ["[SAMPLE] Wedding Invitation",
+                            "Groom: KIM MINJUN / Bride: PARK SOYEON",
+                            "Date: 2026-11-28 (Sat) 12:30", "Venue: Gangnam-gu, Seoul"]),
+            ("혼인관계증명서.pdf", ["[SAMPLE] Marriage Certificate",
+                                "Name: KIM MINJUN", "Spouse: PARK SOYEON",
+                                "Report date: 2026-12-01"]),
+        ],
+        "point": "4단계 · 서류 완비, 바로 승인 가능한 정상 건",
+    },
+    {
+        "emp": "S2602", "policy": ("출산", "본인·배우자"), "event_date": "2026-11-15",
+        "status": "SUBMITTED", "submitted_at": "2026-11-24 14:03:10",
+        "reason": "본인 출산(첫째, 2026-11-15). 출생증명서 첨부.",
+        "docs": [
+            ("출생증명서.pdf", ["[SAMPLE] Birth Certificate",
+                             "Child: PARK HAYUN", "Date of birth: 2026-11-15",
+                             "Mother: LEE SEOYEON / Father: PARK JIHOON"]),
+        ],
+        "point": "1단계 · 아래 박지훈 차장 건과 같은 출산(부부 사내 근무) — 중복 수혜 확인",
+    },
+    {
+        "emp": "S2603", "policy": ("출산", "본인·배우자"), "event_date": "2026-11-15",
+        "status": "SUBMITTED", "submitted_at": "2026-12-02 10:47:31",
+        "reason": "배우자(인사팀 이서연 과장) 출산. 가족관계증명서 첨부합니다.",
+        "docs": [
+            ("가족관계증명서.pdf", ["[SAMPLE] Family Relation Certificate",
+                                "Principal: PARK JIHOON",
+                                "Spouse: LEE SEOYEON", "Child: PARK HAYUN (2026-11-15)"]),
+        ],
+        "point": "1단계 · 부부가 같은 출산 건을 각각 신청 — 회사 규정상 1회 지원이면 반려",
+    },
+    {
+        "emp": "S2604", "policy": ("조의", "부모·배우자"), "event_date": "2026-12-02",
+        "status": "SUPPLEMENT", "submitted_at": "2026-12-05 08:55:02", "reviewed_at": "2026-12-07 10:35:00",
+        "reason": "부친상(2026-12-02). 경황이 없어 부고장만 먼저 올립니다.",
+        "reject_reason": missing_docs_reason(["가족관계증명서"], "사망진단서 또는 부고장, 가족관계증명서"),
+        "docs": [
+            ("부고장.pdf", ["[SAMPLE] Obituary Notice",
+                          "Deceased: CHOI JONGHO", "Date of death: 2026-12-02",
+                          "Chief mourner: CHOI YUJIN (daughter)"]),
+        ],
+        "point": "3·4단계 · 필수서류(가족관계증명서) 누락 — 반송(보완요청)",
+    },
+    {
+        "emp": "S2605", "policy": ("결혼", "자녀"), "event_date": "2026-03-14",
+        "status": "APPROVED", "submitted_at": "2026-03-16 11:20:00", "reviewed_at": "2026-03-17 15:02:11",
+        "reason": "장녀 결혼.",
+        "docs": [
+            ("청첩장.pdf", ["[SAMPLE] Wedding Invitation", "Bride: JUNG SUAH",
+                          "Date: 2026-03-14 (Sat) 11:00"]),
+            ("가족관계증명서.pdf", ["[SAMPLE] Family Relation Certificate",
+                                "Principal: JUNG HAEJIN", "Child: JUNG SUAH"]),
+        ],
+        "point": "(지급 완료 이력) 정해진 부장 올해 사용분",
+    },
+    {
+        "emp": "S2605", "policy": ("조의", "부모·배우자"), "event_date": "2026-06-20",
+        "status": "APPROVED", "submitted_at": "2026-06-24 09:01:45", "reviewed_at": "2026-06-24 16:40:30",
+        "reason": "모친상.",
+        "docs": [
+            ("부고장.pdf", ["[SAMPLE] Obituary Notice", "Deceased: KIM OKSOON",
+                          "Date of death: 2026-06-20"]),
+            ("가족관계증명서.pdf", ["[SAMPLE] Family Relation Certificate",
+                                "Principal: JUNG HAEJIN", "Mother: KIM OKSOON"]),
+        ],
+        "point": "(지급 완료 이력) 정해진 부장 올해 사용분",
+    },
+    {
+        "emp": "S2605", "policy": ("회갑·칠순", "부모"), "event_date": "2026-11-30",
+        "status": "SUBMITTED", "submitted_at": "2026-12-03 13:15:27",
+        "reason": "부친 칠순(2026-11-30).",
+        "docs": [
+            ("가족관계증명서.pdf", ["[SAMPLE] Family Relation Certificate",
+                                "Principal: JUNG HAEJIN",
+                                "Father: JUNG MYUNGSIK (born 1956-11-30)"]),
+        ],
+        "point": "2단계 · 올해 800,000P 사용, 잔여 200,000P = 신청액 — 한도 딱 맞음",
+    },
+    {
+        "emp": "S2606", "policy": ("조의", "조부모·형제자매"), "event_date": "2026-11-20",
+        "status": "REVIEWING", "submitted_at": "2026-11-27 17:32:08",
+        "reason": "외조모상(2026-11-20).",
+        "docs": [
+            ("부고장.pdf", ["[SAMPLE] Obituary Notice", "Deceased: LEE BOKSUN",
+                          "Date of death: 2026-11-02",
+                          "Grandson: KANG DOYUN"]),
+            ("가족관계증명서.pdf", ["[SAMPLE] Family Relation Certificate",
+                                "Principal: KANG DOYUN", "Mother: LEE MIKYUNG"]),
+        ],
+        "point": "3단계 · 부고장 사망일(11-02)과 신청 발생일(11-20) 불일치 — 확인 필요",
+    },
+    {
+        "emp": "S2607", "policy": ("결혼", "자녀"), "event_date": "2026-12-12",
+        "status": "SUBMITTED", "submitted_at": "2026-12-04 10:05:51",
+        "reason": "장남 결혼 예정(2026-12-12). 청첩장, 가족관계증명서 첨부.",
+        "docs": [
+            ("청첩장.pdf", ["[SAMPLE] Wedding Invitation", "Groom: YOON JAEHYUK",
+                          "Date: 2026-12-12 (Sat) 13:00"]),
+            ("가족관계증명서.pdf", ["[SAMPLE] Family Relation Certificate",
+                                "Principal: YOON CHAEWON", "Child: YOON JAEHYUK"]),
+        ],
+        "point": "4단계 · 예식 전 사전 신청, 서류 완비 — 승인 가능",
+    },
+    {
+        "emp": "S2608", "policy": ("결혼", "본인"), "event_date": "2026-10-10",
+        "status": "SUPPLEMENT", "submitted_at": "2026-10-20 09:40:12", "reviewed_at": "2026-10-21 11:18:45",
+        "reason": "본인 결혼.",
+        "reject_reason": "청첩장의 신랑·신부 성명이 신청자와 일치하지 않습니다. 혼인관계증명서를 추가로 제출해 주세요.",
+        "docs": [
+            ("청첩장.pdf", ["[SAMPLE] Wedding Invitation",
+                          "Groom: SONG MINHO / Bride: HAN YERIN (?)",
+                          "Date: 2026-10-10 (Sat) 14:00"]),
+        ],
+        "point": "4단계 · 보완 요청 후 직원 재제출 대기 중",
+    },
+    {
+        "emp": "S2609", "policy": ("조의", "부모·배우자"), "event_date": "2026-11-11",
+        "status": "REJECTED", "submitted_at": "2026-11-14 15:22:39", "reviewed_at": "2026-11-16 10:03:17",
+        "reason": "배우자 조부상.",
+        "reject_reason": "배우자의 조부모는 '조의(부모·배우자)' 지원 대상이 아니며, 현재 규정에 해당 항목이 없습니다.",
+        "docs": [
+            ("부고장.pdf", ["[SAMPLE] Obituary Notice", "Deceased: BAEK SEUNGHO",
+                          "Date of death: 2026-11-11",
+                          "Grandson-in-law: OH JUNSEO"]),
+        ],
+        "point": "1단계 · 자격 요건 미충족(대상자 범위 밖) — 반려 완료",
+    },
+    {
+        "emp": "S2610", "policy": ("출산", "본인·배우자"), "event_date": "2026-10-25",
+        "status": "APPROVED", "submitted_at": "2026-10-30 10:11:12", "reviewed_at": "2026-10-31 14:25:00",
+        "reason": "배우자 출산(둘째).",
+        "docs": [
+            ("출생증명서.pdf", ["[SAMPLE] Birth Certificate", "Child: SEO YUNA",
+                             "Date of birth: 2026-10-25", "Father: SEO JIAN"]),
+        ],
+        "point": "4단계 · 승인·지급 완료",
+    },
+    {
+        "emp": "S2611", "policy": ("회갑·칠순", "부모"), "event_date": "2026-11-08",
+        "status": "REVIEWING", "submitted_at": "2026-11-28 16:44:03",
+        "reason": "모친 회갑(2026-11-08). 가족관계증명서 첨부.",
+        "docs": [
+            ("가족관계증명서.pdf", ["[SAMPLE] Family Relation Certificate",
+                                "Principal: LIM DOHYUN",
+                                "Mother: CHO EUNHEE (born 1966-11-08)"]),
+        ],
+        "point": "3단계 · 생년월일로 회갑 여부 확인 — 서류 적정",
+    },
+    # 개인정보 보호: 주민등록번호 뒷자리 미마스킹 → 반송(보완요청)
+    # 예시 번호는 모두 실제로 쓰이지 않는 가짜 번호입니다.
+    {
+        "emp": "S2612", "policy": ("결혼", "본인"), "event_date": "2026-11-22",
+        "status": "SUPPLEMENT", "submitted_at": "2026-12-04 15:48:20", "reviewed_at": "2026-12-07 10:12:05",
+        "reason": "본인 결혼(2026-11-22). 혼인관계증명서 첨부합니다.",
+        "reject_reason": RRN_RETURN,
+        "docs": [
+            ("혼인관계증명서.pdf", ["[SAMPLE] Marriage Certificate",
+                                "Name: MOON GAEUN   RRN: 950812-2000000",
+                                "Spouse: LEE JUNHO   RRN: 940305-1000000",
+                                "Report date: 2026-11-24",
+                                "* RRN back digits NOT masked"]),
+        ],
+        "point": "3·4단계 · 주민번호 뒷자리 미마스킹 — 개인정보 보호로 반송(보완요청)",
+    },
+    {
+        "emp": "S2613", "policy": ("조의", "조부모·형제자매"), "event_date": "2026-11-29",
+        "status": "SUPPLEMENT", "submitted_at": "2026-12-05 09:30:41", "reviewed_at": "2026-12-07 10:20:33",
+        "reason": "조부상(2026-11-29). 부고장, 가족관계증명서 첨부.",
+        "reject_reason": RRN_RETURN + " 부고장은 문제없으며, 가족관계증명서만 다시 올려 주시면 됩니다.",
+        "docs": [
+            ("부고장.pdf", ["[SAMPLE] Obituary Notice", "Deceased: BAE YOUNGCHUL",
+                          "Date of death: 2026-11-29", "Grandson: BAE JUNHO"]),
+            ("가족관계증명서.pdf", ["[SAMPLE] Family Relation Certificate (detailed)",
+                                "Principal: BAE JUNHO     RRN: 880420-1000000",
+                                "Father: BAE SANGWOO      RRN: 600715-1000000",
+                                "Grandfather: BAE YOUNGCHUL  RRN: 351102-1000000",
+                                "* RRN back digits NOT masked"]),
+        ],
+        "point": "3·4단계 · 가족관계증명서 주민번호 뒷자리 노출 — 반송(보완요청)",
+    },
+    # 필수 증빙서류 중 1가지라도 누락 → 반송(보완요청)
+    {
+        "emp": "S2614", "policy": ("결혼", "자녀"), "event_date": "2026-12-19",
+        "status": "SUPPLEMENT", "submitted_at": "2026-12-06 11:02:37", "reviewed_at": "2026-12-07 10:41:18",
+        "reason": "차녀 결혼 예정(2026-12-19). 청첩장 첨부합니다.",
+        "reject_reason": missing_docs_reason(["가족관계증명서"], "청첩장, 가족관계증명서"),
+        "docs": [
+            ("청첩장.pdf", ["[SAMPLE] Wedding Invitation", "Bride: NOH JIWOO",
+                          "Date: 2026-12-19 (Sat) 12:00"]),
+        ],
+        "point": "3·4단계 · 자녀 관계 확인 서류(가족관계증명서) 누락 — 반송(보완요청)",
+    },
+    {
+        "emp": "S2615", "policy": ("조의", "조부모·형제자매"), "event_date": "2026-12-01",
+        "status": "SUPPLEMENT", "submitted_at": "2026-12-06 16:25:09", "reviewed_at": "2026-12-07 10:47:52",
+        "reason": "조모상(2026-12-01). 가족관계증명서 첨부.",
+        "reject_reason": missing_docs_reason(["부고장"], "부고장, 가족관계증명서"),
+        "docs": [
+            ("가족관계증명서.pdf", ["[SAMPLE] Family Relation Certificate",
+                                "Principal: JANG SEOYUN", "Father: JANG KIHO"]),
+        ],
+        "point": "3·4단계 · 부고장 누락 — 반송(보완요청)",
+    },
+]
+
+# ---------------------------------------------------------------- 올해 이미 지원받은 이력
+# 관리자 상세 화면의 '지원받은 금액'·'남은 금액'이 사람마다 다르게 보이도록,
+# 예시 임직원 상당수에 올해 승인·지급된 경조사 이력을 넣습니다. (연간 한도 1,000,000P)
+_HIST_DOCS = {
+    "결혼": [("청첩장.pdf", "Wedding Invitation"), ("가족관계증명서.pdf", "Family Relation Certificate")],
+    "출산": [("출생증명서.pdf", "Birth Certificate")],
+    "조의": [("부고장.pdf", "Obituary Notice"), ("가족관계증명서.pdf", "Family Relation Certificate")],
+    "회갑·칠순": [("가족관계증명서.pdf", "Family Relation Certificate")],
+}
+
+# 사번, (구분, 대상), 발생일, 신청 사유      → 올해 지원받은 합계 / 현재 신청
+PAST_PAYOUTS = [
+    ("S2601", ("조의", "조부모·형제자매"), "2026-04-11", "조부상."),           # 200,000 / 결혼 500,000
+    ("S2602", ("조의", "조부모·형제자매"), "2026-02-08", "외조모상."),         # 200,000 / 출산 300,000
+    ("S2603", ("회갑·칠순", "부모"), "2026-05-23", "모친 회갑."),               # 400,000 / 출산 300,000
+    ("S2603", ("조의", "조부모·형제자매"), "2026-08-30", "조모상."),
+    ("S2604", ("조의", "조부모·형제자매"), "2026-09-14", "외조부상."),         # 200,000 / 조의 500,000(반송)
+    ("S2606", ("결혼", "본인"), "2026-05-16", "본인 결혼."),                    # 500,000 / 조의 200,000
+    ("S2607", ("회갑·칠순", "부모"), "2026-01-24", "부친 칠순."),               # 400,000 / 결혼 300,000
+    ("S2607", ("조의", "조부모·형제자매"), "2026-07-03", "시조모상."),
+    ("S2609", ("출산", "본인·배우자"), "2026-02-27", "배우자 출산."),           # 300,000 / (반려)
+    ("S2610", ("조의", "조부모·형제자매"), "2026-03-19", "조부상."),           # 500,000 (출산 포함)
+    ("S2611", ("출산", "본인·배우자"), "2026-06-02", "배우자 출산(첫째)."),     # 500,000 / 회갑 200,000
+    ("S2611", ("조의", "조부모·형제자매"), "2026-09-21", "외조부상."),
+    ("S2613", ("회갑·칠순", "부모"), "2026-03-07", "모친 칠순."),               # 200,000 / 조의 200,000(반송)
+    ("S2614", ("결혼", "자녀"), "2026-05-09", "장남 결혼."),                    # 300,000 / 결혼 300,000(반송)
+    ("S2615", ("결혼", "본인"), "2026-03-28", "본인 결혼."),                    # 500,000 / 조의 200,000(반송)
+]
+
+
+def _past_case(emp, policy, event_date, reason):
+    d = datetime.strptime(event_date, "%Y-%m-%d")
+    sub = d.replace(day=min(d.day + 3, 28), hour=10, minute=15)
+    rev = sub.replace(day=sub.day + 1 if sub.day < 28 else sub.day, hour=15, minute=30)
+    return {
+        "emp": emp, "policy": policy, "event_date": event_date, "status": "APPROVED",
+        "submitted_at": f"{sub:%Y-%m-%d %H:%M:%S}", "reviewed_at": f"{rev:%Y-%m-%d %H:%M:%S}",
+        "reason": reason,
+        "docs": [(name, [f"[SAMPLE] {doc}", f"Employee no: {emp}", f"Event date: {event_date}"])
+                 for name, doc in _HIST_DOCS[policy[0]]],
+        "point": "(올해 지급 이력)",
+    }
+
+
+CASES += [_past_case(*p) for p in PAST_PAYOUTS]
+
+
+# ---------------------------------------------------------------- 예시 증빙 PDF
+def sample_pdf(lines):
+    """기본 Helvetica 글꼴로 영문 몇 줄을 쓴 1쪽짜리 PDF."""
+    def esc(s):
+        return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    text = ["BT", "/F1 16 Tf", "72 760 Td", f"({esc(lines[0])}) Tj", "/F1 12 Tf"]
+    for ln in lines[1:]:
+        text += ["0 -24 Td", f"({esc(ln)}) Tj"]
+    text += ["0 -48 Td", "(This is a sample document for review practice.) Tj", "ET"]
+    stream = "\n".join(text).encode("latin-1")
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, body in enumerate(objs, start=1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return bytes(out)
+
+
+# ---------------------------------------------------------------- 넣기 / 지우기
+def remove(db, storage):
+    users = db.execute("SELECT id FROM user WHERE emp_no LIKE ?", (PREFIX + "%",)).fetchall()
+    ids = [u["id"] for u in users]
+    if not ids:
+        return 0
+    marks = ",".join("?" * len(ids))
+    app_ids = [r["id"] for r in db.execute(
+        f"SELECT id FROM application WHERE user_id IN ({marks})", ids).fetchall()]
+    if app_ids:
+        amarks = ",".join("?" * len(app_ids))
+        for att in db.execute(f"SELECT stored_path FROM attachment WHERE application_id IN ({amarks})",
+                              app_ids).fetchall():
+            storage.delete(att["stored_path"])
+        db.execute(f"DELETE FROM attachment WHERE application_id IN ({amarks})", app_ids)
+        db.execute(f"DELETE FROM point_ledger WHERE application_id IN ({amarks})", app_ids)
+        links = [f"/admin/applications/{i}" for i in app_ids]
+        db.execute(f"DELETE FROM notification WHERE link IN ({','.join('?' * len(links))})", links)
+        targets = [f"application:{i}" for i in app_ids]
+        db.execute(f"DELETE FROM audit_log WHERE action IN ('APP_REJECT','APP_SUPPLEMENT') "
+                   f"AND target IN ({','.join('?' * len(targets))})", targets)
+    db.execute(f"DELETE FROM point_ledger WHERE user_id IN ({marks})", ids)
+    db.execute(f"DELETE FROM notification WHERE user_id IN ({marks})", ids)
+    if app_ids:
+        db.execute(f"DELETE FROM application WHERE id IN ({amarks})", app_ids)
+    db.execute(f"DELETE FROM user WHERE id IN ({marks})", ids)
+    return len(app_ids)
+
+
+def _record_decision(db, S, admin_id, uid, app_id, title, c):
+    """반려·보완요청 시 직원 알림과 감사 로그 (관리자 화면에서 처리할 때와 같은 기록)."""
+    label = S.STATUS_LABELS[c["status"]]
+    db.execute("INSERT INTO notification (user_id, message, link, created_at) VALUES (?,?,?,?)",
+               (uid, f"[{label}] {title}: {c['reject_reason']}", f"/apply/{app_id}", c["reviewed_at"]))
+    db.execute("""INSERT INTO audit_log (actor_id, action, target, detail, created_at) VALUES (?,?,?,?,?)""",
+               (admin_id, "APP_REJECT" if c["status"] == "REJECTED" else "APP_SUPPLEMENT",
+                f"application:{app_id}", c["reject_reason"], c["reviewed_at"]))
+
+
+def seed(db, storage):
+    from welfare import services as S
+
+    """없는 예시 임직원·사례만 넣는다. 이미 있는 사례(같은 직원·규정·발생일)는 건너뛴다."""
+    admin = db.execute("SELECT id FROM user WHERE role='ADMIN' AND is_active=1 ORDER BY id LIMIT 1").fetchone()
+    admin_id = admin["id"] if admin else None
+
+    user_ids, added = {}, 0
+    for emp_no, name, dept, pos, hire in EMPLOYEES:
+        u = db.execute("SELECT id FROM user WHERE emp_no=?", (emp_no,)).fetchone()
+        if u:
+            user_ids[emp_no] = u["id"]
+            continue
+        d = db.execute("SELECT id FROM department WHERE name=?", (dept,)).fetchone()
+        dept_id = d["id"] if d else db.execute("INSERT INTO department (name) VALUES (?)", (dept,)).lastrowid
+        user_ids[emp_no] = db.execute(
+            """INSERT INTO user (emp_no, name, department_id, position, hire_date, role,
+                                 password_hash, must_change_pw) VALUES (?,?,?,?,?, 'EMPLOYEE', ?, 1)""",
+            (emp_no, name, dept_id, pos, hire, generate_password_hash(secrets.token_urlsafe(24)))).lastrowid
+
+    for c in CASES:
+        pol = db.execute("SELECT id, amount FROM event_policy WHERE category=? AND target=?", c["policy"]).fetchone()
+        if pol is None:
+            raise SystemExit(f"경조사 규정이 없습니다: {c['policy']}")
+        uid = user_ids[c["emp"]]
+        title = f"경조사 · {c['policy'][0]}({c['policy'][1]})"
+        old = db.execute("SELECT id, status FROM application WHERE user_id=? AND policy_id=? AND event_date=?",
+                         (uid, pol["id"], c["event_date"])).fetchone()
+        if old:
+            # 아직 심사 대기 중인 사례를 반송·반려로 바꾼 경우에만 처리 (관리자 '보완요청'과 같은 결과)
+            if c["status"] in ("REJECTED", "SUPPLEMENT") and old["status"] in ("SUBMITTED", "REVIEWING"):
+                db.execute("""UPDATE application SET status=?, reviewer_id=?, reviewed_at=?, reject_reason=?
+                              WHERE id=?""",
+                           (c["status"], admin_id, c["reviewed_at"], c["reject_reason"], old["id"]))
+                _record_decision(db, S, admin_id, uid, old["id"], title, c)
+                added += 1
+                print(f"  #{old['id']:<4} {c['emp']} {S.STATUS_LABELS[c['status']]:<5} {title:<22} "
+                      f"{c['point']}  (기존 건 처리)")
+            continue
+        decided = c["status"] in ("APPROVED", "REJECTED", "SUPPLEMENT")
+        reviewer = admin_id if (decided or c["status"] == "REVIEWING") else None
+        app_id = db.execute(
+            """INSERT INTO application (user_id, app_type, policy_id, event_date, amount, reason, status,
+                                        reject_reason, reviewer_id, submitted_at, reviewed_at, created_at)
+               VALUES (?, 'EVENT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (uid, pol["id"], c["event_date"], pol["amount"], c["reason"], c["status"],
+             c.get("reject_reason"), reviewer, c["submitted_at"], c.get("reviewed_at"),
+             c["submitted_at"])).lastrowid
+
+        year = c["submitted_at"][:4]
+        for name, lines in c["docs"]:
+            data = sample_pdf(lines)
+            rel = f"{year}/{app_id}/{uuid.uuid4().hex}.pdf"
+            storage.save(rel, data, "application/pdf")
+            db.execute("""INSERT INTO attachment (application_id, original_name, stored_path, mime_type,
+                                                  size_bytes, uploaded_at) VALUES (?,?,?,?,?,?)""",
+                       (app_id, name, rel, "application/pdf", len(data), c["submitted_at"]))
+
+        link = f"/admin/applications/{app_id}"
+        if c["status"] == "APPROVED":
+            db.execute("""INSERT INTO point_ledger (user_id, amount, tx_type, application_id, memo,
+                                                    created_by, created_at) VALUES (?,?,'EVENT_PAY',?,?,?,?)""",
+                       (uid, pol["amount"], app_id, title, admin_id, c["reviewed_at"]))
+        elif c["status"] in ("SUBMITTED", "REVIEWING"):
+            name = next(e[1] for e in EMPLOYEES if e[0] == c["emp"])
+            S.notify_admins(db, f"{name}님의 신청 접수 (신청번호 {app_id})", link)
+        if c["status"] in ("REJECTED", "SUPPLEMENT"):
+            _record_decision(db, S, admin_id, uid, app_id, title, c)
+        added += 1
+        print(f"  #{app_id:<4} {c['emp']} {S.STATUS_LABELS[c['status']]:<5} {title:<22} {c['point']}")
+    return added
+
+
+def main():
+    p = argparse.ArgumentParser(description="경조사 신청 예시 사례 넣기")
+    p.add_argument("--supabase", action="store_true", help=".env.supabase 의 배포 DB·Storage에 넣기")
+    p.add_argument("--reset", action="store_true", help="기존 예시 사례를 지우고 다시 넣기")
+    p.add_argument("--remove", action="store_true", help="예시 사례만 지우기")
+    args = p.parse_args()
+
+    overrides = {}
+    if args.supabase:
+        env = {}
+        for line in (ROOT / ".env.supabase").read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                env[k.strip()] = v.strip().strip('"').strip("'")
+        for key in ("DATABASE_URL", "SUPABASE_URL", "SUPABASE_SECRET_KEY"):
+            if not env.get(key):
+                raise SystemExit(f".env.supabase 에 {key} 가 없습니다.")
+            overrides[key] = env[key]
+
+    from welfare import create_app, storage
+    from welfare.db import get_db
+
+    app = create_app(overrides)
+    with app.app_context():
+        db = get_db()
+        print("대상:", "Supabase(배포 DB)" if args.supabase else app.config["DATABASE"])
+        try:
+            if args.remove or args.reset:
+                print(f"예시 신청 {remove(db, storage)}건과 예시 임직원을 지웠습니다.")
+            if not args.remove:
+                added = seed(db, storage)
+                print(f"경조사 신청 {added}건을 넣거나 처리했습니다. (예시 사례 전체 {len(CASES)}건, "
+                      f"{datetime.now():%Y-%m-%d %H:%M})" if added else "새로 넣거나 처리할 사례가 없습니다.")
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+
+
+if __name__ == "__main__":
+    main()
