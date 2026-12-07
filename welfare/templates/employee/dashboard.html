@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge, csrf, limit_box %}
+{% block content %}
+<h1>{{ g.user.name }}님, 안녕하세요</h1>
+<div class="stats">
+  <div class="stat"><span>포인트 잔액</span><strong>{{ balance|won }}P</strong></div>
+  <div class="stat"><span>올해 경조사 지급</span><strong>{{ sums.event_pay|won }}P</strong></div>
+  <div class="stat"><span>올해 복지포인트 사용</span><strong>{{ sums.welfare_use|won }}P</strong></div>
+</div>
+
+<div class="grid2 limits">
+  {{ limit_box(event_usage) }}
+  {{ limit_box(welfare_usage) }}
+</div>
+
+<div class="actions">
+  <a class="btn primary" href="{{ url_for('employee.apply_new', type='EVENT') }}">경조사 신청</a>
+  <a class="btn primary" href="{{ url_for('employee.apply_new', type='WELFARE') }}">복지포인트 사용 신청</a>
+</div>
+
+<div class="grid2">
+  <section class="card">
+    <h2>진행 중인 신청</h2>
+    {% if ongoing %}
+    <table>
+      <thead><tr><th>번호</th><th>내용</th><th class="num">금액</th><th>상태</th></tr></thead>
+      <tbody>
+      {% for a in ongoing %}
+        <tr>
+          <td>{{ a.id }}</td>
+          <td><a href="{{ url_for('employee.application_detail', app_id=a.id) }}">{{ a|app_title }}</a></td>
+          <td class="num">{{ a.amount|won }}</td>
+          <td>{{ status_badge(a.status) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">진행 중인 신청이 없습니다.</p>{% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>알림</h2>
+      {% if unread_count %}
+      <form method="post" action="{{ url_for('employee.notifications_read') }}">{{ csrf() }}<button class="link small">모두 읽음</button></form>
+      {% endif %}
+    </div>
+    {% if notes %}
+    <ul class="notes">
+      {% for n in notes %}
+      <li class="{{ '' if n.is_read else 'unread' }}">
+        {% if n.link %}<a href="{{ n.link }}">{{ n.message }}</a>{% else %}{{ n.message }}{% endif %}
+        <span class="muted small">{{ n.created_at[:16] }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="muted">새 알림이 없습니다.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

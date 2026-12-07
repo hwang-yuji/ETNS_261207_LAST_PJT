@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block title %}부서 관리{% endblock %}
+{% block content %}
+<h1>부서 관리</h1>
+<form method="post" class="card filters">
+  {{ csrf() }}
+  <input name="name" placeholder="새 부서명" required>
+  <button class="btn primary">추가</button>
+</form>
+<section class="card">
+  <table>
+    <thead><tr><th>부서명</th><th class="num">재직 인원</th><th></th></tr></thead>
+    <tbody>
+    {% for d in rows %}
+      <tr>
+        <td>
+          <form method="post" action="{{ url_for('admin.department_update', dept_id=d.id) }}" class="inline">
+            {{ csrf() }}<input name="name" value="{{ d.name }}" required> <button class="link small">이름 저장</button>
+          </form>
+        </td>
+        <td class="num"><a href="{{ url_for('admin.users', dept=d.id) }}">{{ d.members }}명</a></td>
+        <td>
+          {% if d.all_members == 0 %}
+          <form method="post" action="{{ url_for('admin.department_delete', dept_id=d.id) }}" class="inline"
+                onsubmit='return confirm({{ (d.name ~ " 부서를 삭제할까요?")|tojson }})'>
+            {{ csrf() }}<button class="link danger small">삭제</button>
+          </form>
+          {% else %}<span class="muted small">소속 직원 있음</span>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

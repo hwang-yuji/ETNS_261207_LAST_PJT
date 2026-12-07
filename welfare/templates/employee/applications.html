@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge, pagination %}
+{% block title %}내 신청 내역{% endblock %}
+{% block content %}
+<h1>내 신청 내역</h1>
+<form class="filters" method="get">
+  <select name="status" onchange="this.form.submit()">
+    <option value="">전체 상태</option>
+    {% for k, v in STATUS_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if status == k }}>{{ v }}</option>{% endfor %}
+  </select>
+</form>
+<section class="card">
+  {% if rows %}
+  <table>
+    <thead><tr><th>번호</th><th>내용</th><th>발생·사용일</th><th class="num">금액</th><th>상태</th><th>제출일</th></tr></thead>
+    <tbody>
+    {% for a in rows %}
+      <tr>
+        <td>{{ a.id }}</td>
+        <td><a href="{{ url_for('employee.application_detail', app_id=a.id) }}">{{ a|app_title }}</a></td>
+        <td>{{ a.event_date or '-' }}</td>
+        <td class="num">{{ a.amount|won }}</td>
+        <td>{{ status_badge(a.status) }}</td>
+        <td>{{ (a.submitted_at or '-')[:10] }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">신청 내역이 없습니다.</p>{% endif %}
+  {{ pagination(pager) }}
+</section>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block title %}{{ '관리자 로그인' if portal == 'ADMIN' else '직원 로그인' }}{% endblock %}
+{% block content %}
+<section class="card login {{ 'login-admin' if portal == 'ADMIN' else '' }}">
+  <h1>{{ '관리자 로그인' if portal == 'ADMIN' else '직원 로그인' }}</h1>
+  <form method="post">
+    {{ csrf() }}
+    <label>사번<input name="emp_no" value="{{ emp_no or '' }}" required autofocus autocomplete="username"></label>
+    <label>비밀번호<input type="password" name="password" required autocomplete="current-password"></label>
+    <button class="btn primary full">로그인</button>
+  </form>
+  <p class="muted small">처음 로그인하는 경우 초기 비밀번호로 로그인한 뒤 새 비밀번호로 바꿔야 합니다.
+     비밀번호를 잊었다면 관리자에게 초기화를 요청하세요.</p>
+  <p class="small">
+    {% if portal == 'ADMIN' %}<a href="{{ url_for('auth.login') }}">직원 로그인으로 이동</a>
+    {% else %}<a href="{{ url_for('auth.admin_login') }}">관리자 로그인</a>{% endif %}
+  </p>
+</section>
+{% endblock %}

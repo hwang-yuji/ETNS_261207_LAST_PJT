@@ -1,0 +1,5 @@
+# 운영 데이터와 비밀키는 저장소에 올리지 않는다
+instance/
+uploads/
+backups/
+.env

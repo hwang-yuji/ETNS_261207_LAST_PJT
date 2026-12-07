@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, pagination %}
+{% block title %}조직원 관리{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>조직원 관리</h1>
+  <a class="btn primary" href="{{ url_for('admin.user_new') }}">+ 조직원 등록</a>
+</div>
+
+<form class="filters" method="get">
+  <input name="q" value="{{ q }}" placeholder="이름 또는 사번">
+  <select name="dept">
+    <option value="">전체 부서</option>
+    {% for d in departments %}<option value="{{ d.id }}" {{ 'selected' if dept == d.id }}>{{ d.name }}</option>{% endfor %}
+  </select>
+  <select name="state">
+    <option value="active" {{ 'selected' if state == 'active' }}>재직</option>
+    <option value="inactive" {{ 'selected' if state == 'inactive' }}>비활성(퇴사)</option>
+    <option value="all" {{ 'selected' if state == 'all' }}>전체</option>
+  </select>
+  <button class="btn">검색</button>
+</form>
+
+<section class="card">
+  {% if rows %}
+  <table>
+    <thead><tr><th>사번</th><th>이름</th><th>부서</th><th>직급</th><th>역할</th><th>상태</th><th></th></tr></thead>
+    <tbody>
+    {% for u in rows %}
+      <tr class="{{ '' if u.is_active else 'inactive' }}">
+        <td>{{ u.emp_no }}</td>
+        <td>{{ u.name }}</td>
+        <td>{{ u.dept_name or '-' }}</td>
+        <td>{{ u.position or '-' }}</td>
+        <td>{{ ROLE_LABELS[u.role] }}</td>
+        <td>
+          {% if not u.is_active %}<span class="st st-canceled">비활성</span>
+          {% elif u.locked_until and u.locked_until > now %}<span class="st st-rejected">잠김</span>
+          {% elif u.must_change_pw %}<span class="st st-supplement">비밀번호 미변경</span>
+          {% else %}<span class="st st-approved">정상</span>{% endif %}
+        </td>
+        <td class="row-actions">
+          <a class="small" href="{{ url_for('admin.user_edit', user_id=u.id) }}">수정</a>
+          <form method="post" class="inline" action="{{ url_for('admin.user_reset_pw', user_id=u.id) }}"
+                onsubmit='return confirm({{ (u.name ~ "님의 비밀번호를 초기 비밀번호로 초기화할까요?")|tojson }})'>
+            {{ csrf() }}<button class="link small">비밀번호 초기화</button>
+          </form>
+          {% if u.locked_until and u.locked_until > now %}
+          <form method="post" class="inline" action="{{ url_for('admin.user_unlock', user_id=u.id) }}">
+            {{ csrf() }}<button class="link small">잠금 해제</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">조건에 맞는 조직원이 없습니다.</p>{% endif %}
+  {{ pagination(pager) }}
+</section>
+
+<section class="card">
+  <h2>CSV 일괄 등록</h2>
+  <p class="muted small">열: 사번, 이름, 부서, 직급, 입사일(YYYY-MM-DD), 이메일, 연락처, 역할(직원/관리자).
+     없는 부서는 자동으로 만들어지고, 등록된 직원의 초기 비밀번호는 12345입니다.
+     <a href="{{ url_for('admin.users_import_sample') }}">예시 파일 내려받기</a></p>
+  <form method="post" action="{{ url_for('admin.users_import') }}" enctype="multipart/form-data" class="filters">
+    {{ csrf() }}
+    <input type="file" name="csv_file" accept=".csv" required>
+    <button class="btn">업로드</button>
+  </form>
+</section>
+{% endblock %}

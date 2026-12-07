@@ -1,0 +1,66 @@
+{% macro status_badge(status) -%}
+<span class="st st-{{ status|lower }}">{{ STATUS_LABELS[status] }}</span>
+{%- endmacro %}
+
+{% macro limit_box(u, title=none) -%}
+{% set is_event = u.kind == 'EVENT' %}
+{% set used = (u.approved if is_event else 0) + u.pending %}
+{% set pct = ((used / u.limit * 100) if u.limit else 100)|round(0, 'floor')|int %}
+<div class="limit {{ 'limit-empty' if u.remaining <= 0 else '' }}" data-remaining="{{ u.remaining }}">
+  <div class="limit-head">
+    <strong>{{ title or (u.year ~ '년 경조사 지원 현황' if is_event else '복지포인트 지원 현황') }}</strong>
+    <span class="muted small">{{ '직원 1인당 연간 한도' if is_event else '포인트 잔액 기준' }}</span>
+  </div>
+  <dl class="limit-grid">
+    <div><dt>총 지원가능 금액</dt><dd>{{ u.limit|won }}P</dd></div>
+    <div><dt>{{ '지원받은 금액' if is_event else '올해 사용 금액' }}</dt><dd>{{ u.approved|won }}P</dd></div>
+    <div><dt>심사 중</dt><dd>{{ u.pending|won }}P</dd></div>
+    <div class="remain"><dt>남은 금액</dt><dd>{{ u.remaining|won }}P</dd></div>
+  </dl>
+  <div class="bar"><span style="width: {{ [pct, 100]|min }}%"></span></div>
+  {% if u.remaining <= 0 %}<p class="limit-msg">남은 금액이 없어 더 이상 지원할 수 없습니다.</p>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro csrf() -%}
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{%- endmacro %}
+
+{% macro pagination(pager) -%}
+{% if pager.pages > 1 %}
+<nav class="pager">
+  {% if pager.page > 1 %}<a href="{{ page_url(pager.page - 1) }}">‹ 이전</a>{% endif %}
+  <span>{{ pager.page }} / {{ pager.pages }} (총 {{ pager.total }}건)</span>
+  {% if pager.page < pager.pages %}<a href="{{ page_url(pager.page + 1) }}">다음 ›</a>{% endif %}
+</nav>
+{% else %}
+<p class="muted small">총 {{ pager.total }}건</p>
+{% endif %}
+{%- endmacro %}
+
+{% macro attachment_list(attachments, preview=false, delete_app=none) -%}
+{% if attachments %}
+<ul class="files">
+  {% for f in attachments %}
+  <li>
+    <a href="{{ url_for('employee.download', att_id=f.id) }}" target="_blank" rel="noopener">{{ f.original_name }}</a>
+    <span class="muted small">{{ (f.size_bytes / 1024)|round(1) }}KB</span>
+    <a class="small" href="{{ url_for('employee.download', att_id=f.id, dl=1) }}">내려받기</a>
+    {% if delete_app %}
+    <form method="post" class="inline" action="{{ url_for('employee.attachment_delete', app_id=delete_app, att_id=f.id) }}"
+          onsubmit="return confirm('이 파일을 삭제할까요?')">
+      {{ csrf() }}<button class="link danger small">삭제</button>
+    </form>
+    {% endif %}
+    {% if preview and f.mime_type.startswith('image/') %}
+      <div><img class="preview" src="{{ url_for('employee.download', att_id=f.id) }}" alt="{{ f.original_name }}"></div>
+    {% elif preview and f.mime_type == 'application/pdf' %}
+      <div><iframe class="preview-pdf" src="{{ url_for('employee.download', att_id=f.id) }}" title="{{ f.original_name }}"></iframe></div>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="muted">첨부된 증빙이 없습니다.</p>
+{% endif %}
+{%- endmacro %}

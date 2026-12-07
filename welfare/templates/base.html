@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}경조사·복지포인트{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="{{ 'is-admin' if g.user and g.user.role == 'ADMIN' else '' }}">
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="{{ url_for('admin.dashboard') if g.user and g.user.role == 'ADMIN' else url_for('employee.dashboard') }}">
+      경조사·복지포인트{% if g.user and g.user.role == 'ADMIN' %} <span class="tag">관리자</span>{% endif %}
+    </a>
+    {% if g.user %}
+      {% if not g.user.must_change_pw %}
+      <nav class="nav">
+        {% if g.user.role == 'ADMIN' %}
+          <a href="{{ url_for('admin.dashboard') }}">대시보드</a>
+          <a href="{{ url_for('admin.applications') }}">신청 검토{% if pending_count %} <span class="badge">{{ pending_count }}</span>{% endif %}</a>
+          <a href="{{ url_for('admin.users') }}">조직원</a>
+          <a href="{{ url_for('admin.departments') }}">부서</a>
+          <a href="{{ url_for('admin.points') }}">포인트</a>
+          <a href="{{ url_for('admin.policies') }}">경조사 기준</a>
+          <a href="{{ url_for('admin.reports') }}">통계</a>
+          <a href="{{ url_for('admin.audit_log') }}">감사 로그</a>
+        {% else %}
+          <a href="{{ url_for('employee.dashboard') }}">홈{% if unread_count %} <span class="badge">{{ unread_count }}</span>{% endif %}</a>
+          <a href="{{ url_for('employee.apply_new') }}">신청하기</a>
+          <a href="{{ url_for('employee.my_applications') }}">내 신청</a>
+          <a href="{{ url_for('employee.my_points') }}">포인트</a>
+        {% endif %}
+      </nav>
+      {% endif %}
+      <div class="me">
+        <span>{{ g.user.name }} ({{ g.user.emp_no }})</span>
+        {% if not g.user.must_change_pw %}<a href="{{ url_for('auth.change_password') }}">비밀번호 변경</a>{% endif %}
+        <form method="post" action="{{ url_for('auth.logout') }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="link">로그아웃</button>
+        </form>
+      </div>
+    {% endif %}
+  </div>
+</header>
+<main class="wrap">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for cat, msg in messages %}<div class="flash flash-{{ cat }}">{{ msg }}</div>{% endfor %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+{% block scripts %}{% endblock %}
+</body>
+</html>

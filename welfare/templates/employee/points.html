@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pagination %}
+{% block title %}포인트 내역{% endblock %}
+{% block content %}
+<h1>포인트 내역</h1>
+<div class="stats"><div class="stat"><span>현재 잔액</span><strong>{{ balance|won }}P</strong></div></div>
+<section class="card">
+  {% if rows %}
+  <table>
+    <thead><tr><th>일시</th><th>구분</th><th>내용</th><th class="num">포인트</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{{ r.created_at[:16] }}</td>
+        <td>{{ TX_LABELS[r.tx_type] }}</td>
+        <td>{% if r.application_id %}<a href="{{ url_for('employee.application_detail', app_id=r.application_id) }}">{{ r.memo or '' }}</a>{% else %}{{ r.memo or '' }}{% endif %}</td>
+        <td class="num {{ 'plus' if r.amount > 0 else 'minus' }}">{{ '+' if r.amount > 0 }}{{ r.amount|won }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">포인트 거래 내역이 없습니다.</p>{% endif %}
+  {{ pagination(pager) }}
+</section>
+{% endblock %}

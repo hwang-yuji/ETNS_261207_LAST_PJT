@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge, csrf %}
+{% block title %}관리자 대시보드{% endblock %}
+{% block content %}
+<h1>관리자 대시보드</h1>
+<div class="stats">
+  <a class="stat" href="{{ url_for('admin.applications') }}"><span>검토 대기</span><strong>{{ stats.pending }}건</strong></a>
+  <a class="stat" href="{{ url_for('admin.applications', status='SUPPLEMENT') }}"><span>보완요청 중</span><strong>{{ stats.supplement }}건</strong></a>
+  <div class="stat"><span>이번 달 경조사 지급</span><strong>{{ stats.event_pay|won }}P</strong></div>
+  <div class="stat"><span>이번 달 복지포인트 사용</span><strong>{{ stats.welfare_use|won }}P</strong></div>
+  <a class="stat" href="{{ url_for('admin.users') }}"><span>재직 직원</span><strong>{{ stats.employees }}명</strong></a>
+</div>
+
+<div class="grid2">
+  <section class="card">
+    <h2>오래 기다린 신청</h2>
+    {% if pending %}
+    <table>
+      <thead><tr><th>번호</th><th>신청자</th><th>내용</th><th class="num">금액</th><th>상태</th><th>제출일</th></tr></thead>
+      <tbody>
+      {% for a in pending %}
+      <tr>
+        <td>{{ a.id }}</td><td>{{ a.user_name }}<br><span class="muted small">{{ a.dept_name or '' }}</span></td>
+        <td><a href="{{ url_for('admin.application_detail', app_id=a.id) }}">{{ a|app_title }}</a></td>
+        <td class="num">{{ a.amount|won }}</td><td>{{ status_badge(a.status) }}</td><td>{{ a.submitted_at[:10] }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">검토할 신청이 없습니다.</p>{% endif %}
+  </section>
+
+  <section class="card">
+    <h2>잠긴 계정</h2>
+    {% if locked %}
+    <table>
+      <tbody>
+      {% for u in locked %}
+      <tr>
+        <td>{{ u.name }} ({{ u.emp_no }})</td><td class="muted small">{{ u.locked_until[11:16] }}까지</td>
+        <td><form method="post" action="{{ url_for('admin.user_unlock', user_id=u.id) }}">{{ csrf() }}<button class="btn small">잠금 해제</button></form></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">잠긴 계정이 없습니다.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

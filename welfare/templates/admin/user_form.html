@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block title %}{{ '조직원 등록' if is_new else '조직원 수정' }}{% endblock %}
+{% block content %}
+<h1>{{ '조직원 등록' if is_new else '조직원 수정' }}</h1>
+<form method="post" class="card form">
+  {{ csrf() }}
+  <div class="grid2">
+    <label>사번
+      {% if is_new %}<input name="emp_no" value="{{ u.emp_no or '' }}" required pattern="[A-Za-z0-9_\-]{2,20}">
+      {% else %}<input value="{{ u.emp_no }}" disabled><span class="muted small">사번은 바꿀 수 없습니다.</span>{% endif %}
+    </label>
+    <label>이름<input name="name" value="{{ u.name or '' }}" required></label>
+    <label>부서
+      <select name="department_id">
+        <option value="">(없음)</option>
+        {% for d in departments %}<option value="{{ d.id }}" {{ 'selected' if u.department_id == d.id }}>{{ d.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>직급<input name="position" value="{{ u.position or '' }}"></label>
+    <label>입사일<input type="date" name="hire_date" value="{{ u.hire_date or '' }}"></label>
+    <label>이메일<input type="email" name="email" value="{{ u.email or '' }}"></label>
+    <label>연락처<input name="phone" value="{{ u.phone or '' }}"></label>
+    <label>역할
+      <select name="role">
+        {% for k, v in ROLE_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if u.role == k }}>{{ v }}</option>{% endfor %}
+      </select>
+    </label>
+    {% if not is_new %}
+    <label>재직 상태
+      <select name="is_active">
+        <option value="1" {{ 'selected' if u.is_active }}>재직</option>
+        <option value="0" {{ 'selected' if not u.is_active }}>비활성(퇴사) — 로그인 불가, 이력 보존</option>
+      </select>
+    </label>
+    {% endif %}
+  </div>
+  {% if is_new %}<p class="muted small">등록하면 초기 비밀번호 12345가 설정되고, 첫 로그인 때 변경해야 합니다.</p>{% endif %}
+  <div class="actions">
+    <button class="btn primary">저장</button>
+    <a class="btn ghost" href="{{ url_for('admin.users') }}">취소</a>
+  </div>
+</form>
+{% endblock %}
