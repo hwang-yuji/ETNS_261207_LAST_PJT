@@ -3,37 +3,46 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ff6a13">
   <title>{% block title %}경조사·복지포인트{% endblock %}</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body class="{{ 'is-admin' if g.user and g.user.role == 'ADMIN' else '' }}">
+{% set is_admin = g.user and g.user.role == 'ADMIN' %}
+{% macro nav_link(endpoint, label, prefix=none) -%}
+  {% set on = request.endpoint == endpoint or (prefix and request.endpoint and request.endpoint.startswith(prefix)) %}
+  <a href="{{ url_for(endpoint) }}" class="{{ 'active' if on else '' }}">{{ label }}{{ caller() if caller else '' }}</a>
+{%- endmacro %}
+<body class="{{ 'is-admin' if is_admin else '' }}">
 <header class="topbar">
   <div class="wrap topbar-inner">
-    <a class="brand" href="{{ url_for('admin.dashboard') if g.user and g.user.role == 'ADMIN' else url_for('employee.dashboard') }}">
-      경조사·복지포인트{% if g.user and g.user.role == 'ADMIN' %} <span class="tag">관리자</span>{% endif %}
+    <a class="brand" href="{{ url_for('admin.dashboard') if is_admin else url_for('employee.dashboard') }}">
+      <span class="brand-mark" aria-hidden="true">복</span>
+      경조사·복지포인트{% if is_admin %} <span class="tag">관리자</span>{% endif %}
     </a>
     {% if g.user %}
       {% if not g.user.must_change_pw %}
       <nav class="nav">
-        {% if g.user.role == 'ADMIN' %}
-          <a href="{{ url_for('admin.dashboard') }}">대시보드</a>
-          <a href="{{ url_for('admin.applications') }}">신청 검토{% if pending_count %} <span class="badge">{{ pending_count }}</span>{% endif %}</a>
-          <a href="{{ url_for('admin.users') }}">조직원</a>
-          <a href="{{ url_for('admin.departments') }}">부서</a>
-          <a href="{{ url_for('admin.points') }}">포인트</a>
-          <a href="{{ url_for('admin.policies') }}">경조사 기준</a>
-          <a href="{{ url_for('admin.reports') }}">통계</a>
-          <a href="{{ url_for('admin.audit_log') }}">감사 로그</a>
+        {% if is_admin %}
+          {{ nav_link('admin.dashboard', '대시보드') }}
+          {% call nav_link('admin.applications', '신청 검토', 'admin.application') %}{% if pending_count %} <span class="badge">{{ pending_count }}</span>{% endif %}{% endcall %}
+          {{ nav_link('admin.users', '조직원', 'admin.user') }}
+          {{ nav_link('admin.departments', '부서', 'admin.department') }}
+          {{ nav_link('admin.points', '포인트', 'admin.points') }}
+          {{ nav_link('admin.policies', '경조사 기준', 'admin.polic') }}
+          {{ nav_link('admin.reports', '통계', 'admin.reports') }}
+          {{ nav_link('admin.audit_log', '감사 로그') }}
         {% else %}
-          <a href="{{ url_for('employee.dashboard') }}">홈{% if unread_count %} <span class="badge">{{ unread_count }}</span>{% endif %}</a>
-          <a href="{{ url_for('employee.apply_new') }}">신청하기</a>
-          <a href="{{ url_for('employee.my_applications') }}">내 신청</a>
-          <a href="{{ url_for('employee.my_points') }}">포인트</a>
+          {% call nav_link('employee.dashboard', '홈') %}{% if unread_count %} <span class="badge">{{ unread_count }}</span>{% endif %}{% endcall %}
+          {{ nav_link('employee.apply_new', '신청하기', 'employee.apply') }}
+          {{ nav_link('employee.my_applications', '내 신청', 'employee.application') }}
+          {{ nav_link('employee.my_points', '포인트') }}
         {% endif %}
       </nav>
       {% endif %}
       <div class="me">
-        <span>{{ g.user.name }} ({{ g.user.emp_no }})</span>
+        <span class="who"><span class="avatar" aria-hidden="true">{{ g.user.name[:1] }}</span>{{ g.user.name }} <span class="muted small">{{ g.user.emp_no }}</span></span>
         {% if not g.user.must_change_pw %}<a href="{{ url_for('auth.change_password') }}">비밀번호 변경</a>{% endif %}
         <form method="post" action="{{ url_for('auth.logout') }}" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -49,6 +58,9 @@
   {% endwith %}
   {% block content %}{% endblock %}
 </main>
+<footer class="footer">
+  <div class="wrap">경조사·복지포인트 관리 시스템</div>
+</footer>
 {% block scripts %}{% endblock %}
 </body>
 </html>
