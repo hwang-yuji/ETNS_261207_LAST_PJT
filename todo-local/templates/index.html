@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>할 일 목록</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main class="container">
+    <h1>할 일 목록</h1>
+
+    <form id="todo-form" class="todo-form" autocomplete="off">
+      <input id="todo-input" type="text" placeholder="할 일을 입력하세요" maxlength="200" required>
+      <button type="submit">추가</button>
+    </form>
+
+    <p id="summary" class="summary"></p>
+
+    <ul id="todo-list" class="todo-list"></ul>
+
+    <p id="empty" class="empty" hidden>아직 할 일이 없습니다.</p>
+
+    <p class="note">데이터는 이 브라우저(localStorage)에만 저장됩니다.</p>
+  </main>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
