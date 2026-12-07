@@ -515,5 +515,65 @@ class CompanyTest(Base):
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM company").fetchone()[0], 2)
 
 
+class GuideTest(Base):
+    """신청 전 자가 점검 안내, 관리자 검토 도우미, 개인정보 가리기."""
+
+    def test_mask_personal(self):
+        from welfare.guide import mask_personal
+        text, masked = mask_personal("주민번호 900101-1234567, 연락처 010-1234-5678, 날짜 20261128")
+        self.assertTrue(masked)
+        self.assertIn("900101-1******", text)
+        self.assertIn("010-****-5678", text)
+        self.assertIn("20261128", text)               # 날짜는 그대로
+        self.assertEqual(mask_personal("본인 결혼(2026-11-28)"), ("본인 결혼(2026-11-28)", False))
+
+    def test_guide_page_and_self_check(self):
+        c, _ = self.employee_client("G001")
+        page = c.get("/guide").get_data(as_text=True)
+        for word in ("주민번호 미마스킹", "필수서류 누락", "신청 기한 초과", "개인정보 보호"):
+            self.assertIn(word, page)
+        form = c.get("/apply/new").get_data(as_text=True)
+        self.assertIn("제출 전 자가 점검", form)
+        self.assertEqual(form.count('class="self-check-item"'), 8)
+
+    def test_personal_numbers_masked_when_saved(self):
+        c, uid = self.employee_client("G002")
+        data = {"app_type": "EVENT", "policy_id": "1", "event_date": date.today().isoformat(),
+                "reason": "본인 결혼, 주민번호 900101-1234567", "action": "submit",
+                "files": [(io.BytesIO(PDF), "청첩장.pdf")]}
+        self.assertEqual(self.post(c, "/apply/new", data, content_type="multipart/form-data").status_code, 302)
+        app_id = self.last_app_id()
+        self.post(self.admin, f"/admin/applications/{app_id}/decide",
+                  {"decision": "supplement", "reason": "연락처 010-9876-5432로 문의"})
+        with self.db() as conn:
+            row = conn.execute("SELECT reason, reject_reason FROM application WHERE id=?", (app_id,)).fetchone()
+        self.assertNotIn("1234567", row["reason"])
+        self.assertIn("900101-1******", row["reason"])
+        self.assertIn("010-****-5432", row["reject_reason"])
+
+    def test_review_draft_without_personal_info(self):
+        c, _ = self.employee_client("G003", "검토대상자")
+        self.apply_event(c)
+        app_id = self.last_app_id()
+        page = self.admin.get(f"/admin/applications/{app_id}").get_data(as_text=True)
+        self.assertIn("검토 도우미", page)
+        self.assertIn("추천: 승인", page)
+        draft = page.split('id="draft-text"', 1)[1].split("</textarea>", 1)[0]
+        self.assertIn("승인되었습니다", draft)
+        self.assertNotIn("검토대상자", draft)
+        self.assertNotIn("G003", draft)
+
+        # 같은 경조사를 한 번 더 내면 중복 → 반려 초안
+        with self.db() as conn:
+            conn.execute("UPDATE application SET status='APPROVED' WHERE id=?", (app_id,))
+            conn.execute("INSERT INTO application (user_id, app_type, policy_id, event_date, amount, reason, status,"
+                         " created_at, submitted_at) SELECT user_id, app_type, policy_id, event_date, amount, reason,"
+                         " 'SUBMITTED', created_at, submitted_at FROM application WHERE id=?", (app_id,))
+            conn.commit()
+        page = self.admin.get(f"/admin/applications/{self.last_app_id()}").get_data(as_text=True)
+        self.assertIn("추천: 반려", page)
+        self.assertIn("중복 지원할 수 없습니다", page)
+
+
 if __name__ == "__main__":
     unittest.main()

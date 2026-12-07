@@ -4,6 +4,8 @@
 {% block content %}
 <h1>{{ '신청서 수정 (신청번호 ' ~ app.id ~ ')' if app else '경조사 신청하기' }} {% if app %}{{ status_badge(app.status) }}{% endif %}</h1>
 
+<p class="muted">처음 신청한다면 <a href="{{ url_for('employee.guide') }}">신청 전 자가 점검</a>에서 자주 반송되는 사유를 먼저 확인하세요.</p>
+
 {% if app and app.status == 'SUPPLEMENT' %}
 <div class="notice">보완요청 사유: {{ app.reject_reason }}</div>
 {% endif %}
@@ -37,6 +39,16 @@
     {{ attachment_list(attachments, delete_app=app.id) }}
   {% endif %}
 
+  <fieldset class="self-check-box">
+    <legend>제출 전 자가 점검 <span class="muted small">(모두 확인해야 제출할 수 있습니다 · 저장하지 않음)</span></legend>
+    <ul class="self-check">
+      {% for c in self_checks %}
+      <li><label><input type="checkbox" class="self-check-item"> {{ c }}</label></li>
+      {% endfor %}
+    </ul>
+    <a class="small" href="{{ url_for('employee.guide') }}" target="_blank">항목별 자세한 안내 보기 ↗</a>
+  </fieldset>
+
   <p class="limit-warn" id="limit-warn" hidden></p>
   <div class="actions">
     <button class="btn" name="action" value="draft">임시저장</button>
@@ -69,7 +81,11 @@
       ? '지원 범위를 초과하여 지원할 수 없습니다. 신청 금액 ' + amount.toLocaleString() +
         '원이 남은 금액 ' + remaining.toLocaleString() + '원보다 많습니다.'
       : '';
-    submitBtn.disabled = over;
+    // 자가 점검을 모두 체크해야 제출할 수 있다 (임시저장은 언제나 가능)
+    const checks = form.querySelectorAll('.self-check-item');
+    const unchecked = Array.prototype.filter.call(checks, function (c) { return !c.checked; }).length;
+    submitBtn.disabled = over || unchecked > 0;
+    submitBtn.title = unchecked > 0 ? '제출 전 자가 점검 ' + unchecked + '개 항목을 확인해 주세요.' : '';
   }
   form.addEventListener('change', sync);
   form.addEventListener('input', sync);

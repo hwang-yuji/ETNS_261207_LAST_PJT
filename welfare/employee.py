@@ -3,6 +3,7 @@ from datetime import date
 
 from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, send_file, url_for
 
+from . import guide as G
 from . import services as S
 from .db import get_db, now_str
 from .security import audit, employee_required, login_required
@@ -53,6 +54,7 @@ def _form_page(form, app_row=None, attachments=(), status=200):
         event_usage=S.event_usage(db, g.user["id"], (ev or date.today()).year, exclude),
         deadline_days=current_app.config["EVENT_DEADLINE_DAYS"],
         max_files=current_app.config["MAX_FILES_PER_APP"],
+        self_checks=[G.fill(item["check"], deadline=current_app.config["EVENT_DEADLINE_DAYS"]) for item in G.GUIDE],
     ), status
 
 
@@ -74,6 +76,10 @@ def _save_application(app_row=None):
         "amount": 0,
         "reason": f.get("reason", "").strip()[:1000],
     }
+    # 사유 칸에 적은 주민등록번호·전화번호는 저장하기 전에 가린다
+    form["reason"], masked = G.mask_personal(form["reason"])
+    if masked:
+        flash("사유·내용에 적힌 주민등록번호·전화번호는 개인정보 보호를 위해 가려서 저장했습니다.", "info")
     errors = []
     ev = S.parse_date(form["event_date"])
     if form["event_date"] and ev is None:
@@ -232,6 +238,16 @@ def attachment_delete(app_id, att_id):
 
 
 # ---------------------------------------------------------------- 내역
+@bp.route("/guide")
+@employee_required
+def guide():
+    """신청 전 자가 점검: 주요 반송·반려 사유 Q&A."""
+    days = current_app.config["EVENT_DEADLINE_DAYS"]
+    items = [dict(g_, a=G.fill(g_["a"], deadline=days), check=G.fill(g_["check"], deadline=days))
+             for g_ in G.GUIDE]
+    return render_template("employee/guide.html", items=items, privacy=G.PRIVACY_QA)
+
+
 @bp.route("/my/applications")
 @employee_required
 def my_applications():

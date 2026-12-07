@@ -36,6 +36,7 @@
           {% call nav_link('employee.dashboard', '홈') %}{% if unread_count %} <span class="badge">{{ unread_count }}</span>{% endif %}{% endcall %}
           {{ nav_link('employee.apply_new', '경조사 신청', 'employee.apply') }}
           {{ nav_link('employee.my_applications', '내 신청', 'employee.application') }}
+          {{ nav_link('employee.guide', '신청 안내') }}
         {% endif %}
       </nav>
       {% endif %}

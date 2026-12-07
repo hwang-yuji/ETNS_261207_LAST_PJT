@@ -59,7 +59,7 @@
           <label class="modal-label">사유 선택
             <select id="reason-pick">
               <option value="">직접 입력</option>
-              {% for r in return_reasons %}{% set name, body = r.split(' — ', 1) %}
+              {% for name, body in return_reasons %}
               <option value="{{ body }}">{{ name }}</option>
               {% endfor %}
             </select>
@@ -91,6 +91,46 @@
   </section>
 </div>
 
+{% if draft %}
+<section class="card review-helper">
+  <div class="page-head">
+    <h2>검토 도우미 <span class="muted small">4단계 점검 · 직접 확인 {{ draft.manual }}건</span></h2>
+    <span class="draft-verdict {{ draft.decision }}">추천: {{ {'approve': '승인', 'supplement': '반송(보완요청)', 'reject': '반려'}[draft.decision] }}</span>
+  </div>
+  <table class="check-table">
+    <thead><tr><th>단계</th><th>점검 항목</th><th>결과</th><th>내용</th></tr></thead>
+    <tbody>
+    {% for c in draft.checks %}
+      <tr>
+        <td>{{ c.step }}단계</td>
+        <td>{{ c.label }}</td>
+        <td><span class="check-state {{ c.state }}">{{ {'ok': '통과', 'warn': '문제', 'manual': '직접 확인'}[c.state] }}</span></td>
+        <td>{{ c.detail }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <label class="draft-label">안내 문구 초안 <span class="muted small">(고쳐 쓸 수 있습니다)</span>
+    <textarea id="draft-text" rows="4" maxlength="1000">{{ draft.notice }}</textarea>
+  </label>
+  <p class="muted small">초안은 이 화면에서만 만들고 저장하지 않습니다. 이름·사번·주민등록번호 같은 개인정보는 넣지 않으며,
+    사유에 적힌 주민등록번호·전화번호는 저장할 때 자동으로 가립니다.</p>
+  {% if decidable %}
+  <div class="actions">
+    {% if draft.decision == 'reject' %}
+      <button type="button" class="btn danger" data-open-return="reject" data-prefill="#draft-text">이 문구로 반려</button>
+      <button type="button" class="btn" data-open-return="supplement" data-prefill="#draft-text">이 문구로 반송</button>
+    {% elif draft.decision == 'supplement' %}
+      <button type="button" class="btn primary" data-open-return="supplement" data-prefill="#draft-text">이 문구로 반송</button>
+    {% else %}
+      <span class="muted small">자동 점검에서 문제가 없습니다. '직접 확인' 항목을 본 뒤 위의 승인 버튼으로 처리하세요.</span>
+    {% endif %}
+    <button type="button" class="btn ghost" id="draft-copy">문구 복사</button>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
 <section class="card">
   <h2>증빙 서류</h2>
   {{ attachment_list(attachments, preview=true) }}
@@ -111,6 +151,8 @@
       title.textContent = title.getAttribute('data-title-' + k);
       submit.textContent = submit.getAttribute('data-submit-label-' + k);
       submit.className = 'btn ' + (k === 'reject' ? 'danger' : 'primary');
+      var src = b.getAttribute('data-prefill');
+      if (src) { text.value = document.querySelector(src).value.trim(); pick.value = ''; }
       modal.showModal();
       text.focus();
     });
@@ -131,6 +173,13 @@
   pick.addEventListener('change', function () { fill(false); });
   add.addEventListener('click', function () { fill(true); });
   modal.addEventListener('close', function () { pick.value = ''; });
+  var copy = document.getElementById('draft-copy');
+  if (copy) copy.addEventListener('click', function () {
+    navigator.clipboard.writeText(document.getElementById('draft-text').value).then(function () {
+      copy.textContent = '복사했습니다';
+      setTimeout(function () { copy.textContent = '문구 복사'; }, 1500);
+    });
+  });
 })();
 </script>
 {% endblock %}

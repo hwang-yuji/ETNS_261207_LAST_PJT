@@ -301,3 +301,30 @@ tr.inactive td { color: #a1a1a6; }
 .reason-cell > a:first-child { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--text); font-size: .88rem; }
 .reason-cell .btn { margin-top: 6px; }
+
+/* 신청 안내 · 자가 점검 */
+.self-check { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
+.self-check label { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-weight: 500; font-size: .92rem; cursor: pointer; }
+.self-check input { width: auto; margin: 3px 0 0; accent-color: var(--primary); }
+.self-check-box { border: 1px solid var(--line); border-radius: var(--radius-s); padding: 12px 16px; margin: 4px 0 16px;
+  background: var(--primary-ll); }
+.self-check-box legend { font-weight: 700; padding: 0 6px; }
+.faq details { border-bottom: 1px solid var(--line); padding: 12px 0; }
+.faq details:last-child { border-bottom: 0; }
+.faq summary { cursor: pointer; font-weight: 700; }
+.faq details p { margin: 8px 0 0; color: #3a3a3c; line-height: 1.6; }
+.faq-tag { display: inline-block; font-size: .72rem; font-weight: 700; color: var(--primary-d); background: var(--primary-l);
+  border-radius: 999px; padding: 2px 8px; margin-right: 6px; vertical-align: 1px; }
+
+/* 관리자 검토 도우미 */
+.review-helper h2 { margin: 0; }
+.draft-verdict { font-weight: 700; font-size: .88rem; padding: 6px 12px; border-radius: 999px; }
+.draft-verdict.approve { background: var(--ok-l); color: #0f6b3a; }
+.draft-verdict.supplement { background: var(--primary-l); color: var(--primary-d); }
+.draft-verdict.reject { background: var(--danger-l); color: #b42318; }
+.check-state { font-size: .78rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.check-state.ok { background: var(--ok-l); color: #0f6b3a; }
+.check-state.warn { background: var(--danger-l); color: #b42318; }
+.check-state.manual { background: #f2f2f5; color: var(--muted); }
+.check-table td:first-child { white-space: nowrap; color: var(--muted); }
+.draft-label { margin-top: 16px; }
