@@ -38,18 +38,37 @@
         {{ csrf() }}<button class="btn">검토 시작</button>
       </form>
       {% endif %}
-      <form method="post" action="{{ url_for('admin.application_decide', app_id=app.id) }}" class="form">
+      <form method="post" action="{{ url_for('admin.application_decide', app_id=app.id) }}" class="actions">
         {{ csrf() }}
-        <label>반려·보완요청 사유 <span class="muted small">(반려·보완요청 때 필수)</span>
-          <textarea name="reason" rows="3" maxlength="1000"></textarea>
-        </label>
-        <div class="actions">
-          <button class="btn primary" name="decision" value="approve" {{ 'disabled' if exceeds }}
-                  onclick="return confirm('승인하면 지원금 {{ app.amount|won }}원이 지급 내역에 반영되고 되돌릴 수 없습니다. 승인할까요?')">승인</button>
-          <button class="btn" name="decision" value="supplement">보완요청</button>
-          <button class="btn danger" name="decision" value="reject">반려</button>
-        </div>
+        <button class="btn primary" name="decision" value="approve" {{ 'disabled' if exceeds }}
+                onclick="return confirm('승인하면 지원금 {{ app.amount|won }}원이 지급 내역에 반영되고 되돌릴 수 없습니다. 승인할까요?')">승인</button>
+        <button type="button" class="btn" data-open-return="supplement">반송(보완요청)</button>
+        <button type="button" class="btn danger" data-open-return="reject">반려</button>
       </form>
+
+      <dialog class="modal" id="return-modal">
+        <form method="post" action="{{ url_for('admin.application_decide', app_id=app.id) }}">
+          {{ csrf() }}
+          <input type="hidden" name="decision" value="supplement">
+          <div class="modal-head">
+            <h2 data-title-supplement="반송(보완요청) 사유 입력" data-title-reject="반려 사유 입력">반송(보완요청) 사유 입력</h2>
+            <button type="button" class="modal-x" data-close aria-label="닫기">×</button>
+          </div>
+          <p class="muted small">{{ app.user_name }} ({{ app.emp_no }}) · {{ app|app_title }} · {{ app.amount|won }}원<br>
+            입력한 사유는 신청자에게 알림과 팝업으로 그대로 보입니다.</p>
+          <div class="chips">
+            <span class="muted small">자주 쓰는 사유</span>
+            {% for r in return_reasons %}{% set name, body = r.split(' — ', 1) %}
+            <button type="button" class="chip" data-reason="{{ body }}" title="{{ body }}">{{ name }}</button>
+            {% endfor %}
+          </div>
+          <textarea name="reason" rows="5" maxlength="1000" required placeholder="반송·반려 사유를 입력하세요"></textarea>
+          <div class="modal-foot">
+            <button type="button" class="btn ghost" data-close>취소</button>
+            <button class="btn primary" data-submit-label-supplement="반송하기" data-submit-label-reject="반려하기">반송하기</button>
+          </div>
+        </form>
+      </dialog>
     {% else %}
       <p class="muted">{{ STATUS_LABELS[app.status] }} 상태라 처리할 수 없습니다.
         </p>
@@ -71,4 +90,37 @@
   <h2>증빙 서류</h2>
   {{ attachment_list(attachments, preview=true) }}
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var modal = document.getElementById('return-modal');
+  if (!modal) return;
+  var form = modal.querySelector('form'), text = form.reason, kind = form.decision;
+  var title = modal.querySelector('h2'), submit = modal.querySelector('[data-submit-label-supplement]');
+  document.querySelectorAll('[data-open-return]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var k = b.getAttribute('data-open-return');
+      kind.value = k;
+      title.textContent = title.getAttribute('data-title-' + k);
+      submit.textContent = submit.getAttribute('data-submit-label-' + k);
+      submit.className = 'btn ' + (k === 'reject' ? 'danger' : 'primary');
+      modal.showModal();
+      text.focus();
+    });
+  });
+  modal.querySelectorAll('[data-close]').forEach(function (b) {
+    b.addEventListener('click', function () { modal.close(); });
+  });
+  modal.querySelectorAll('[data-reason]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var r = b.getAttribute('data-reason');
+      if (text.value.indexOf(r) === -1) text.value = (text.value.trim() ? text.value.trim() + '\n' : '') + r;
+      b.classList.add('on');
+      text.focus();
+    });
+  });
+})();
+</script>
 {% endblock %}

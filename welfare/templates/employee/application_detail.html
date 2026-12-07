@@ -38,4 +38,37 @@
   {% endif %}
   <a class="btn ghost" href="{{ url_for('employee.my_applications') }}">목록</a>
 </div>
+
+{% if app.status in ('REJECTED', 'SUPPLEMENT') and app.reject_reason %}
+<dialog class="modal" id="reason-modal">
+  <div class="modal-head">
+    <h2>{{ '신청이 반송되었습니다' if app.status == 'SUPPLEMENT' else '신청이 반려되었습니다' }}</h2>
+    <button type="button" class="modal-x" data-close aria-label="닫기">×</button>
+  </div>
+  <p class="muted small">{{ app|app_title }} · {{ app.amount|won }}원 · 처리일 {{ app.reviewed_at or '-' }}</p>
+  <div class="modal-reason {{ 'danger' if app.status == 'REJECTED' }}">
+    <strong>{{ '반송(보완요청) 사유' if app.status == 'SUPPLEMENT' else '반려 사유' }}</strong>
+    <p class="pre">{{ app.reject_reason }}</p>
+  </div>
+  <p class="small">{% if app.status == 'SUPPLEMENT' %}사유를 확인하고 서류를 고쳐 다시 제출해 주세요.
+    {% else %}반려된 신청은 다시 제출할 수 없습니다. 궁금한 점은 담당자에게 문의해 주세요.{% endif %}</p>
+  <div class="modal-foot">
+    <button type="button" class="btn ghost" data-close>닫기</button>
+    {% if editable %}<a class="btn primary" href="{{ url_for('employee.application_edit', app_id=app.id) }}">보완 후 재제출</a>{% endif %}
+  </div>
+</dialog>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var modal = document.getElementById('reason-modal');
+  if (!modal || !modal.showModal) return;
+  modal.querySelectorAll('[data-close]').forEach(function (b) {
+    b.addEventListener('click', function () { modal.close(); });
+  });
+  modal.showModal();
+})();
+</script>
 {% endblock %}

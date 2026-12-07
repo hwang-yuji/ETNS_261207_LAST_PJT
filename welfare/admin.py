@@ -489,7 +489,22 @@ def application_detail(app_id):
         exceeds = row["amount"] > usage["limit"]
     return render_template("admin/application_detail.html", app=row, attachments=attachments,
                            history=history, usage=usage, exceeds=exceeds,
-                           decidable=row["status"] in S.DECIDABLE_STATUSES)
+                           decidable=row["status"] in S.DECIDABLE_STATUSES,
+                           return_reasons=_return_reasons(row, usage))
+
+
+def _return_reasons(row, usage):
+    """반송·반려 팝업에서 한 번에 넣을 수 있는 자주 쓰는 사유 ('버튼 이름 — 본문')."""
+    docs = row["required_docs"] or "필수 증빙서류"
+    return [
+        "주민번호 미마스킹 — 개인정보 보호를 위해 주민등록번호 뒷자리를 가린 서류로 다시 올려 주세요.",
+        f"필수서류 누락 — 필수 증빙서류({docs}) 중 빠진 서류가 있습니다. 모두 첨부해 다시 제출해 주세요.",
+        "서류 불일치 — 증빙서류의 내용(이름·관계·날짜)이 신청 내용과 다릅니다. 확인 후 다시 제출해 주세요.",
+        "서류 판독 불가 — 첨부한 서류가 흐리거나 잘려 내용을 확인할 수 없습니다. 선명한 파일로 다시 올려 주세요.",
+        f"한도 초과 — 올해 총 지원가능 금액 {usage['limit']:,}원 중 남은 금액을 넘어 지원할 수 없습니다.",
+        "중복 신청 — 같은 경조사로 이미 지원받은 내역이 있어 중복 지원할 수 없습니다.",
+        "지원 대상 아님 — 신청한 경조사는 회사 경조사 기준의 지원 대상이 아닙니다.",
+    ]
 
 
 @bp.post("/applications/<int:app_id>/review")
