@@ -8,3 +8,7 @@ todo.db
 
 # Local tool settings
 .claude/
+
+# 비밀값·배포 도구 설정 (DB 비밀번호, Supabase 키, Vercel 연결 정보)
+.env*
+.vercel

@@ -624,9 +624,9 @@ def reports():
         monthly[r["m"]][r["tx_type"]] = abs(r["total"]) if r["tx_type"] == "WELFARE_USE" else r["total"]
     by_dept = db.execute(
         """SELECT COALESCE(d.name,'(부서 없음)') AS dept,
-                  SUM(a.app_type='EVENT') AS event_cnt,
+                  SUM(CASE WHEN a.app_type='EVENT' THEN 1 ELSE 0 END) AS event_cnt,
                   COALESCE(SUM(CASE WHEN a.app_type='EVENT' THEN a.amount END),0) AS event_sum,
-                  SUM(a.app_type='WELFARE') AS welfare_cnt,
+                  SUM(CASE WHEN a.app_type='WELFARE' THEN 1 ELSE 0 END) AS welfare_cnt,
                   COALESCE(SUM(CASE WHEN a.app_type='WELFARE' THEN a.amount END),0) AS welfare_sum
            FROM application a JOIN user u ON u.id=a.user_id LEFT JOIN department d ON d.id=u.department_id
            WHERE a.status='APPROVED' AND substr(a.reviewed_at,1,4)=?

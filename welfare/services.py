@@ -2,9 +2,10 @@
 import math
 import uuid
 from datetime import date
-from pathlib import Path
 
 from flask import current_app, request, url_for
+
+from . import storage
 
 STATUS_LABELS = {
     "DRAFT": "임시저장",
@@ -165,32 +166,24 @@ def read_uploads(files):
 
 
 def save_uploads(db, application_id, items):
-    root = Path(current_app.config["UPLOAD_DIR"])
-    rel_dir = Path(str(date.today().year)) / str(application_id)
-    (root / rel_dir).mkdir(parents=True, exist_ok=True)
+    rel_dir = f"{date.today().year}/{application_id}"
     for it in items:
-        filename = f"{uuid.uuid4().hex}.{it['ext']}"
-        (root / rel_dir / filename).write_bytes(it["data"])
+        rel_path = f"{rel_dir}/{uuid.uuid4().hex}.{it['ext']}"
+        storage.save(rel_path, it["data"], _MIME[it["ext"]])
         db.execute(
             """INSERT INTO attachment (application_id, original_name, stored_path, mime_type, size_bytes)
                VALUES (?,?,?,?,?)""",
-            (application_id, it["name"], (rel_dir / filename).as_posix(), _MIME[it["ext"]], len(it["data"])),
+            (application_id, it["name"], rel_path, _MIME[it["ext"]], len(it["data"])),
         )
 
 
-def attachment_path(row):
-    root = Path(current_app.config["UPLOAD_DIR"]).resolve()
-    path = (root / row["stored_path"]).resolve()
-    if root not in path.parents:
-        raise FileNotFoundError(row["stored_path"])
-    return path
+def read_attachment(row):
+    """증빙 파일 내용(bytes). 없으면 FileNotFoundError."""
+    return storage.read(row["stored_path"])
 
 
 def delete_attachment_file(row):
-    try:
-        attachment_path(row).unlink(missing_ok=True)
-    except FileNotFoundError:
-        pass
+    storage.delete(row["stored_path"])
 
 
 # ---------------------------------------------------------------- 공통
@@ -200,7 +193,7 @@ def paginate(db, sql, params, page=None):
         page = int(page or request.args.get("page", 1))
     except ValueError:
         page = 1
-    total = db.execute(f"SELECT COUNT(*) FROM ({sql})", params).fetchone()[0]
+    total = db.execute(f"SELECT COUNT(*) FROM ({sql}) AS sub", params).fetchone()[0]
     pages = max(1, math.ceil(total / per))
     page = min(max(1, page), pages)
     rows = db.execute(f"{sql} LIMIT ? OFFSET ?", [*params, per, (page - 1) * per]).fetchall()

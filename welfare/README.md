@@ -53,6 +53,35 @@ Flask + SQLite로 만든 사내 경조사 지원금·복지포인트 신청 시�
 - **포트**: 기본 5001. 바꾸려면 `$env:PORT = "8080"` 후 실행.
 - 개발 서버(Flask 내장)이므로 사내 운영 시에는 `waitress` 같은 WSGI 서버로 띄우고 HTTPS 뒤에 두세요. HTTPS를 쓰면 `SESSION_COOKIE_SECURE = True`도 켜야 합니다.
 
+## 온라인 배포 (GitHub · Vercel · Supabase)
+
+| 구성 | 내용 |
+|---|---|
+| GitHub | `hwang-yuji/ETNS_261207_PM` 저장소 (Vercel과 연결: `main` 푸시 → 운영 배포, 다른 브랜치 → 미리보기 배포) |
+| Vercel | 프로젝트 `etns-welfare`. 진입점 `api/index.py`, 설정 `vercel.json`, 의존성 `requirements.txt` (모두 저장소 최상위) |
+| Supabase | 프로젝트 `261207_ETNS_DB`. DB 스키마 `supabase/migrations/`, 증빙 파일은 비공개 Storage 버킷 `welfare-evidence` |
+
+Vercel 환경변수 (값은 로컬 `.env.supabase`에만 있고 저장소에는 올리지 않습니다):
+
+| 이름 | 용도 |
+|---|---|
+| `DATABASE_URL` | Supabase 연결 풀러(트랜잭션 모드, 6543) 주소 |
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | 증빙 파일 Storage |
+| `WELFARE_SECRET_KEY` | 세션 서명 키 |
+| `WELFARE_INITIAL_ADMIN_PASSWORD` | DB에 관리자가 없을 때 만드는 `admin` 계정의 초기 비밀번호 |
+
+스키마를 바꿀 때는 `supabase/migrations/`에 SQL을 추가하고 프로젝트 폴더에서:
+
+```powershell
+supabase db push --remote
+```
+
+CLI로 바로 운영 배포하려면 프로젝트 폴더에서:
+
+```powershell
+vercel deploy --prod
+```
+
 ## PRD와 다르게 구현한 부분
 
 | PRD | 구현 | 이유 |

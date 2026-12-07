@@ -1,3 +1,13 @@
+"""데이터베이스 연결.
+
+- 기본(내 PC·테스트): SQLite 파일 (config.DATABASE)
+- 환경변수 DATABASE_URL(또는 설정 DATABASE_URL)이 있으면: PostgreSQL (Supabase)
+
+앱 코드는 SQLite 문법(? 자리표시자, row["col"]/row[0], cursor.lastrowid)으로 쓰고,
+PostgreSQL일 때는 PgConnection이 쿼리를 바꿔서 실행합니다.
+PostgreSQL 스키마는 supabase/migrations/ 에 있고 `supabase db push --remote`로 올립니다.
+"""
+import re
 import sqlite3
 from datetime import datetime
 
@@ -128,16 +138,155 @@ def now_str():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
-def connect(path):
-    conn = sqlite3.connect(path)
+# ---------------------------------------------------------------- PostgreSQL 어댑터
+_PG_NOW = "to_char(now() at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI:SS')"
+_USER_TABLE = re.compile(r"\b(FROM|JOIN|INTO|UPDATE)\s+user\b", re.IGNORECASE)
+_INSERT = re.compile(r"^\s*INSERT\s+INTO\s+\"?(\w+)", re.IGNORECASE)
+_TABLES_WITHOUT_ID = {"setting"}
+
+
+def to_pg(sql, has_params):
+    """SQLite용 쿼리를 PostgreSQL용으로 바꾼다."""
+    sql = sql.replace("datetime('now','localtime')", _PG_NOW)
+    sql = _USER_TABLE.sub(lambda m: f'{m.group(1)} "user"', sql)
+    sql = re.sub(r"\bLIKE\b", "ILIKE", sql)  # SQLite LIKE처럼 영문 대소문자 구분 없이
+    m = _INSERT.match(sql)
+    if m and m.group(1).lower() not in _TABLES_WITHOUT_ID and "RETURNING" not in sql.upper():
+        sql = sql.rstrip().rstrip(";") + " RETURNING id"
+    if not has_params:
+        return sql
+    # 자리표시자 ? → %s (문자열 안은 그대로), 리터럴 % → %%
+    out, quote = [], None
+    for ch in sql:
+        if ch == "%":
+            out.append("%%")
+        elif quote:
+            out.append(ch)
+            if ch == quote:
+                quote = None
+        elif ch in ("'", '"'):
+            quote = ch
+            out.append(ch)
+        elif ch == "?":
+            out.append("%s")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+class Row:
+    """sqlite3.Row처럼 row[0], row["col"], dict(row), row.keys()를 모두 지원."""
+    __slots__ = ("_keys", "_values", "_index")
+
+    def __init__(self, keys, values):
+        self._keys = keys
+        self._values = tuple(values)
+        self._index = {k: i for i, k in enumerate(keys)}
+
+    def __getitem__(self, key):
+        if isinstance(key, (int, slice)):
+            return self._values[key]
+        return self._values[self._index[key]]
+
+    def keys(self):
+        return list(self._keys)
+
+    def __iter__(self):
+        return iter(self._values)
+
+    def __len__(self):
+        return len(self._values)
+
+    def __repr__(self):
+        return f"Row({dict(zip(self._keys, self._values))!r})"
+
+
+class PgCursor:
+    def __init__(self, cur, returning_id):
+        self._cur = cur
+        self._keys = [d.name for d in cur.description] if cur.description else []
+        self.lastrowid = None
+        self.rowcount = cur.rowcount
+        self._buffer = None
+        if returning_id:
+            first = cur.fetchone()
+            self.lastrowid = first[0] if first else None
+
+    def fetchone(self):
+        r = self._cur.fetchone()
+        return Row(self._keys, r) if r is not None else None
+
+    def fetchall(self):
+        return [Row(self._keys, r) for r in self._cur.fetchall()]
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+
+class PgConnection:
+    def __init__(self, url, schema=None):
+        import psycopg  # PostgreSQL을 쓸 때만 필요
+        self.IntegrityError = psycopg.IntegrityError
+        # prepare_threshold=None: Supabase 연결 풀러(트랜잭션 모드)와 호환
+        self._conn = psycopg.connect(url, prepare_threshold=None, connect_timeout=10)
+        if schema:
+            self._conn.execute(f'SET search_path TO "{schema}"')
+            self._conn.commit()
+
+    def execute(self, sql, params=None):
+        has_params = bool(params)
+        pg_sql = to_pg(sql, has_params)
+        cur = self._conn.cursor()
+        cur.execute(pg_sql, tuple(params) if has_params else None)
+        return PgCursor(cur, pg_sql.endswith(" RETURNING id") and not sql.rstrip().upper().endswith("RETURNING ID"))
+
+    def executemany(self, sql, seq):
+        for params in seq:
+            self.execute(sql, params)
+
+    def commit(self):
+        self._conn.commit()
+
+    def rollback(self):
+        self._conn.rollback()
+
+    def close(self):
+        self._conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type is None:
+            self.commit()
+        else:
+            self.rollback()
+        return False
+
+
+# ---------------------------------------------------------------- 연결
+def connect(target, schema=None):
+    """target이 postgres URL이면 PostgreSQL, 아니면 SQLite 파일 경로."""
+    if isinstance(target, str) and target.startswith(("postgres://", "postgresql://")):
+        return PgConnection(target, schema)
+    conn = sqlite3.connect(target)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
+def db_target(config):
+    return config.get("DATABASE_URL") or config["DATABASE"]
+
+
+def is_postgres(config):
+    return bool(config.get("DATABASE_URL"))
+
+
 def get_db():
     if "db" not in g:
-        g.db = connect(current_app.config["DATABASE"])
+        cfg = current_app.config
+        g.db = connect(db_target(cfg), cfg.get("DB_SCHEMA"))
     return g.db
 
 
@@ -148,9 +297,12 @@ def close_db(exc=None):
 
 
 def init_db(app):
-    conn = connect(app.config["DATABASE"])
+    cfg = app.config
+    conn = connect(db_target(cfg), cfg.get("DB_SCHEMA"))
     try:
-        conn.executescript(SCHEMA)
+        if not is_postgres(cfg):
+            # PostgreSQL 스키마는 Supabase 마이그레이션으로 만든다.
+            conn.executescript(SCHEMA)
         if conn.execute("SELECT COUNT(*) FROM department").fetchone()[0] == 0:
             conn.executemany("INSERT INTO department (name) VALUES (?)",
                              [(n,) for n in DEFAULT_DEPARTMENTS])
@@ -158,15 +310,17 @@ def init_db(app):
             conn.executemany(
                 "INSERT INTO event_policy (category, target, amount, required_docs) VALUES (?,?,?,?)",
                 DEFAULT_POLICIES)
-        conn.execute("INSERT OR IGNORE INTO setting (key, value) VALUES ('EVENT_ANNUAL_LIMIT', ?)",
-                     (str(app.config["DEFAULT_EVENT_ANNUAL_LIMIT"]),))
+        conn.execute("INSERT INTO setting (key, value) VALUES ('EVENT_ANNUAL_LIMIT', ?) "
+                     "ON CONFLICT(key) DO NOTHING",
+                     (str(cfg["DEFAULT_EVENT_ANNUAL_LIMIT"]),))
         if conn.execute("SELECT COUNT(*) FROM user WHERE role='ADMIN'").fetchone()[0] == 0:
             dept = conn.execute("SELECT id FROM department ORDER BY id LIMIT 1").fetchone()
+            # 관리자 초기 비밀번호: 설정 INITIAL_ADMIN_PASSWORD가 있으면 그 값 (공개 서버용)
+            admin_pw = cfg.get("INITIAL_ADMIN_PASSWORD") or cfg["INITIAL_PASSWORD"]
             conn.execute(
                 """INSERT INTO user (emp_no, name, department_id, position, role, password_hash, must_change_pw)
                    VALUES ('admin', '관리자', ?, '관리자', 'ADMIN', ?, 1)""",
-                (dept["id"] if dept else None,
-                 generate_password_hash(app.config["INITIAL_PASSWORD"])))
+                (dept["id"] if dept else None, generate_password_hash(admin_pw)))
         conn.commit()
     finally:
         conn.close()

@@ -1,3 +1,4 @@
+import io
 from datetime import date
 
 from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, send_file, url_for
@@ -280,10 +281,8 @@ def download(att_id):
     if g.user["role"] != "ADMIN" and att["user_id"] != g.user["id"]:
         abort(403)
     try:
-        path = S.attachment_path(att)
+        data = S.read_attachment(att)
     except FileNotFoundError:
         abort(404)
-    if not path.exists():
-        abort(404)
-    return send_file(path, mimetype=att["mime_type"], download_name=att["original_name"],
+    return send_file(io.BytesIO(data), mimetype=att["mime_type"], download_name=att["original_name"],
                      as_attachment=request.args.get("dl") == "1", max_age=0)

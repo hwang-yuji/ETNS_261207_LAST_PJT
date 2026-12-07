@@ -1,5 +1,11 @@
-"""PRD 8장 인수 조건 테스트.  실행: .\\.venv\\Scripts\\python.exe -m unittest discover -s welfare/tests -t ."""
+"""PRD 8장 인수 조건 테스트.
+
+실행 (SQLite):      .\\.venv\\Scripts\\python.exe -m unittest discover -s welfare/tests -t .
+실행 (PostgreSQL):  $env:WELFARE_TEST_DATABASE_URL = "postgresql://..."  후 같은 명령
+                    → 그 DB의 welfare_test 스키마를 테스트마다 지우고 다시 만듭니다. (public은 건드리지 않음)
+"""
 import io
+import os
 import secrets
 import shutil
 import tempfile
@@ -15,27 +21,56 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 ADMIN_PW = "Admin!2345"
 EMP_PW = "Welfare#2026"
 
+PG_URL = os.environ.get("WELFARE_TEST_DATABASE_URL")
+PG_SCHEMA = "welfare_test"
+PG_SCHEMA_SQL = (Path(__file__).resolve().parents[2] / "supabase" / "migrations"
+                 / "20261207010000_welfare_schema.sql")
+
+
+def reset_pg_schema():
+    conn = connect(PG_URL)
+    try:
+        conn.execute(f'DROP SCHEMA IF EXISTS "{PG_SCHEMA}" CASCADE')
+        conn.execute(f'CREATE SCHEMA "{PG_SCHEMA}"')
+        conn.execute(f'SET search_path TO "{PG_SCHEMA}"')
+        conn._conn.execute(PG_SCHEMA_SQL.read_text(encoding="utf-8"))
+        conn.commit()
+    finally:
+        conn.close()
+
 
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.app = create_app({
+        self._conns = []
+        overrides = {
             "TESTING": True,
             "SECRET_KEY": "test-secret",
             "INSTANCE_DIR": self.tmp,
             "DATABASE": self.tmp / "test.db",
             "UPLOAD_DIR": self.tmp / "uploads",
-        })
+            "SUPABASE_URL": None,  # 증빙 파일은 항상 임시 폴더에
+        }
+        if PG_URL:
+            reset_pg_schema()
+            overrides.update(DATABASE_URL=PG_URL, DB_SCHEMA=PG_SCHEMA)
+        self.app = create_app(overrides)
         self.admin = self.app.test_client()
         self.login(self.admin, "admin", "12345", admin=True)
         self.post(self.admin, "/password/change",
                   {"current_password": "12345", "new_password": ADMIN_PW, "new_password2": ADMIN_PW})
 
     def tearDown(self):
+        for c in self._conns:
+            c.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     # ------------------------------------------------------------ helpers
     def db(self):
+        if PG_URL:
+            conn = connect(PG_URL, PG_SCHEMA)
+            self._conns.append(conn)
+            return conn
         return connect(self.app.config["DATABASE"])
 
     def token(self, client):
