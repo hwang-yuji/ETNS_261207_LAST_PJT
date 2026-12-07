@@ -282,9 +282,6 @@ tr.inactive td { color: #a1a1a6; }
   padding: 14px 16px; margin: 14px 0 10px; }
 .modal-reason.danger { background: var(--danger-l); border-left-color: var(--danger); }
 .modal-reason p { margin: 6px 0 0; }
-.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
-.chips .muted { margin-right: 4px; }
-.chip { border: 1px solid var(--line-strong); background: #fff; border-radius: 999px; padding: 5px 12px;
-  font: inherit; font-size: 13px; cursor: pointer; }
-.chip:hover { border-color: var(--primary); color: var(--primary); }
-.chip.on { background: var(--primary-ll); border-color: var(--primary); color: #8a3c00; }
+.modal-label { display: block; margin: 12px 0 0; font-weight: 600; font-size: 14px; }
+.modal-label select, .modal-label textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; font-weight: 400; }
+.modal #reason-add { margin-top: 8px; }

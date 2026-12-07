@@ -56,13 +56,18 @@
           </div>
           <p class="muted small">{{ app.user_name }} ({{ app.emp_no }}) · {{ app|app_title }} · {{ app.amount|won }}원<br>
             입력한 사유는 신청자에게 알림과 팝업으로 그대로 보입니다.</p>
-          <div class="chips">
-            <span class="muted small">자주 쓰는 사유</span>
-            {% for r in return_reasons %}{% set name, body = r.split(' — ', 1) %}
-            <button type="button" class="chip" data-reason="{{ body }}" title="{{ body }}">{{ name }}</button>
-            {% endfor %}
-          </div>
-          <textarea name="reason" rows="5" maxlength="1000" required placeholder="반송·반려 사유를 입력하세요"></textarea>
+          <label class="modal-label">사유 선택
+            <select id="reason-pick">
+              <option value="">직접 입력</option>
+              {% for r in return_reasons %}{% set name, body = r.split(' — ', 1) %}
+              <option value="{{ body }}">{{ name }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label class="modal-label">사유 내용 <span class="muted small">(선택한 문장을 고치거나 직접 써도 됩니다)</span>
+            <textarea name="reason" rows="5" maxlength="1000" required placeholder="반송·반려 사유를 입력하세요"></textarea>
+          </label>
+          <button type="button" class="btn small ghost" id="reason-add">+ 선택한 사유 덧붙이기</button>
           <div class="modal-foot">
             <button type="button" class="btn ghost" data-close>취소</button>
             <button class="btn primary" data-submit-label-supplement="반송하기" data-submit-label-reject="반려하기">반송하기</button>
@@ -113,14 +118,19 @@
   modal.querySelectorAll('[data-close]').forEach(function (b) {
     b.addEventListener('click', function () { modal.close(); });
   });
-  modal.querySelectorAll('[data-reason]').forEach(function (b) {
-    b.addEventListener('click', function () {
-      var r = b.getAttribute('data-reason');
-      if (text.value.indexOf(r) === -1) text.value = (text.value.trim() ? text.value.trim() + '\n' : '') + r;
-      b.classList.add('on');
-      text.focus();
-    });
-  });
+  // 목록에서 고르면 사유 칸을 그 문장으로 채운다. 직접 쓴 내용이 있으면 지우지 않고 덧붙인다.
+  var pick = document.getElementById('reason-pick'), add = document.getElementById('reason-add');
+  var presets = Array.prototype.map.call(pick.options, function (o) { return o.value; }).filter(Boolean);
+  function fill(append) {
+    var r = pick.value, cur = text.value.trim();
+    if (!r) { text.focus(); return; }
+    if (cur.indexOf(r) !== -1) return;
+    text.value = (append || (cur && presets.indexOf(cur) === -1)) && cur ? cur + '\n' + r : r;
+    text.focus();
+  }
+  pick.addEventListener('change', function () { fill(false); });
+  add.addEventListener('click', function () { fill(true); });
+  modal.addEventListener('close', function () { pick.value = ''; });
 })();
 </script>
 {% endblock %}
