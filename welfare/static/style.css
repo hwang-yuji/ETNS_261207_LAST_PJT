@@ -285,3 +285,19 @@ tr.inactive td { color: #a1a1a6; }
 .modal-label { display: block; margin: 12px 0 0; font-weight: 600; font-size: 14px; }
 .modal-label select, .modal-label textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; font-weight: 400; }
 .modal #reason-add { margin-top: 8px; }
+
+/* 내 신청 상태 탭 */
+.status-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 16px; }
+.status-tab { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: #fff; color: var(--text); font-size: .9rem; font-weight: 700;
+  white-space: nowrap; }
+.status-tab:hover { border-color: var(--primary); color: var(--primary-d); text-decoration: none; }
+.status-tab .count { min-width: 20px; padding: 0 6px; border-radius: 10px; font-size: .75rem; line-height: 18px;
+  text-align: center; background: #f2f2f5; color: var(--muted); }
+.status-tab.alert .count { background: var(--danger-l); color: #b42318; }
+.status-tab.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.status-tab.on .count { background: rgba(255, 255, 255, .25); color: #fff; }
+.reason-cell { max-width: 320px; }
+.reason-cell > a:first-child { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text); font-size: .88rem; }
+.reason-cell .btn { margin-top: 6px; }

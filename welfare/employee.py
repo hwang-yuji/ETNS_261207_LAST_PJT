@@ -235,15 +235,35 @@ def attachment_delete(app_id, att_id):
 @bp.route("/my/applications")
 @employee_required
 def my_applications():
-    status = request.args.get("status", "")
+    db = get_db()
+    tab = request.args.get("tab", "")
+    if tab not in MY_TABS:
+        tab = ""
     sql = S.APP_SELECT + " WHERE a.user_id=?"
     params = [g.user["id"]]
-    if status in S.STATUS_LABELS:
-        sql += " AND a.status=?"
-        params.append(status)
+    if tab:
+        statuses = MY_TABS[tab][1]
+        sql += f" AND a.status IN ({','.join('?' * len(statuses))})"
+        params += statuses
     sql += " ORDER BY a.id DESC"
-    rows, pager = S.paginate(get_db(), sql, params)
-    return render_template("employee/applications.html", rows=rows, pager=pager, status=status)
+    rows, pager = S.paginate(db, sql, params)
+
+    by_status = {r["status"]: r["n"] for r in db.execute(
+        "SELECT status, COUNT(*) AS n FROM application WHERE user_id=? GROUP BY status", (g.user["id"],))}
+    counts = {"": sum(by_status.values())}
+    for key, (_, statuses) in MY_TABS.items():
+        counts[key] = sum(by_status.get(st, 0) for st in statuses)
+    return render_template("employee/applications.html", rows=rows, pager=pager, tab=tab,
+                           tabs=[("", "전체")] + [(k, v[0]) for k, v in MY_TABS.items()], counts=counts)
+
+
+# 내 신청 목록의 탭: 키 → (이름, 포함하는 상태)
+MY_TABS = {
+    "ongoing": ("진행 중", ("SUBMITTED", "REVIEWING")),
+    "returned": ("반송·반려", ("SUPPLEMENT", "REJECTED")),
+    "approved": ("승인", ("APPROVED",)),
+    "draft": ("임시저장·취소", ("DRAFT", "CANCELED")),
+}
 
 
 # ---------------------------------------------------------------- 증빙 다운로드 (본인 또는 관리자)

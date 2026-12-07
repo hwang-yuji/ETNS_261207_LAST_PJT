@@ -3,30 +3,42 @@
 {% block title %}내 신청 내역{% endblock %}
 {% block content %}
 <h1>내 신청 내역</h1>
-<form class="filters" method="get">
-  <select name="status" onchange="this.form.submit()">
-    <option value="">전체 상태</option>
-    {% for k, v in STATUS_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if status == k }}>{{ v }}</option>{% endfor %}
-  </select>
-</form>
+
+<nav class="status-tabs">
+  {% for key, label in tabs %}
+  <a class="status-tab {{ 'on' if tab == key }} {{ 'alert' if key == 'returned' and counts[key] }}"
+     href="{{ url_for('employee.my_applications', tab=key or None) }}">
+    {{ label }} <span class="count">{{ counts[key] }}</span></a>
+  {% endfor %}
+</nav>
+
 <section class="card">
   {% if rows %}
   <table>
-    <thead><tr><th>번호</th><th>내용</th><th>발생·사용일</th><th class="num">금액</th><th>상태</th><th>제출일</th></tr></thead>
+    <thead><tr><th>번호</th><th>내용</th><th>발생일</th><th class="num">금액</th><th>상태</th><th>제출일</th>
+      <th>반송·반려 사유</th></tr></thead>
     <tbody>
     {% for a in rows %}
       <tr>
         <td>{{ a.id }}</td>
         <td><a href="{{ url_for('employee.application_detail', app_id=a.id) }}">{{ a|app_title }}</a></td>
         <td>{{ a.event_date or '-' }}</td>
-        <td class="num">{{ a.amount|won }}</td>
+        <td class="num">{{ a.amount|won }}원</td>
         <td>{{ status_badge(a.status) }}</td>
         <td>{{ (a.submitted_at or '-')[:10] }}</td>
+        <td class="reason-cell">
+          {% if a.status in ('SUPPLEMENT', 'REJECTED') and a.reject_reason %}
+            <a href="{{ url_for('employee.application_detail', app_id=a.id) }}" title="{{ a.reject_reason }}">{{ a.reject_reason }}</a>
+            {% if a.status == 'SUPPLEMENT' %}<a class="btn small primary" href="{{ url_for('employee.application_edit', app_id=a.id) }}">보완 후 재제출</a>{% endif %}
+          {% else %}<span class="muted">-</span>{% endif %}
+        </td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
-  {% else %}<p class="muted">신청 내역이 없습니다.</p>{% endif %}
+  {% else %}
+  <p class="muted">{% if tab %}{% for k, l in tabs if k == tab %}{{ l }}{% endfor %} 신청이 없습니다.{% else %}신청 내역이 없습니다.{% endif %}</p>
+  {% endif %}
   {{ pagination(pager) }}
 </section>
 {% endblock %}
