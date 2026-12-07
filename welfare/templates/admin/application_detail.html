@@ -11,13 +11,10 @@
   <section class="card">
     <h2>신청 내용</h2>
     <dl class="kv">
-      <dt>신청자</dt><dd>{{ app.user_name }} ({{ app.emp_no }}) · {{ app.dept_name or '-' }}</dd>
+      <dt>신청자</dt><dd>{{ app.user_name }} ({{ app.emp_no }}) · {{ app.company_name or '-' }} {{ app.dept_name or '' }}</dd>
       <dt>내용</dt><dd>{{ app|app_title }}</dd>
       <dt>{{ '발생일' if app.app_type == 'EVENT' else '사용일' }}</dt><dd>{{ app.event_date or '-' }}</dd>
-      <dt>금액</dt><dd><strong>{{ app.amount|won }}P</strong></dd>
-      {% if app.app_type == 'WELFARE' %}
-      <dt>신청자 잔액</dt><dd class="{{ 'minus' if balance < app.amount }}">{{ balance|won }}P{% if balance < app.amount %} (부족){% endif %}</dd>
-      {% endif %}
+      <dt>금액</dt><dd><strong>{{ app.amount|won }}원</strong></dd>
       {% if app.required_docs %}<dt>필수 증빙</dt><dd>{{ app.required_docs }}</dd>{% endif %}
       <dt>사유·내용</dt><dd class="pre">{{ app.reason or '-' }}</dd>
       <dt>제출일</dt><dd>{{ app.submitted_at or '-' }}</dd>
@@ -31,8 +28,8 @@
     {{ limit_box(usage, title=(usage.year ~ '년 신청자 경조사 지원 현황 (이 건 제외)') if usage.kind == 'EVENT' else '신청자 복지포인트 현황 (이 건 제외)') }}
     {% if decidable and exceeds %}
       <div class="notice notice-danger">지원 범위를 초과하여 지원할 수 없습니다. 이 건은 승인할 수 없습니다.
-        {% if usage.kind == 'EVENT' %}지원받은 금액 {{ usage.approved|won }}P + 이 건 {{ app.amount|won }}P가 총 지원가능 금액 {{ usage.limit|won }}P를 넘습니다.
-        {% else %}포인트 잔액 {{ usage.limit|won }}P가 신청 금액 {{ app.amount|won }}P보다 적습니다.{% endif %}
+        {% if usage.kind == 'EVENT' %}지원받은 금액 {{ usage.approved|won }}원 + 이 건 {{ app.amount|won }}원이 총 지원가능 금액 {{ usage.limit|won }}원을 넘습니다.
+        {% else %}복지포인트 신청은 더 이상 승인할 수 없습니다.{% endif %}
       </div>
     {% endif %}
     {% if decidable %}
@@ -48,14 +45,14 @@
         </label>
         <div class="actions">
           <button class="btn primary" name="decision" value="approve" {{ 'disabled' if exceeds }}
-                  onclick="return confirm('승인하면 포인트가 {{ '지급' if app.app_type == 'EVENT' else '차감' }}되고 되돌릴 수 없습니다. 승인할까요?')">승인</button>
+                  onclick="return confirm('승인하면 지원금 {{ app.amount|won }}원이 지급 내역에 반영되고 되돌릴 수 없습니다. 승인할까요?')">승인</button>
           <button class="btn" name="decision" value="supplement">보완요청</button>
           <button class="btn danger" name="decision" value="reject">반려</button>
         </div>
       </form>
     {% else %}
       <p class="muted">{{ STATUS_LABELS[app.status] }} 상태라 처리할 수 없습니다.
-        {% if app.status == 'APPROVED' %}잘못 승인한 경우 포인트 메뉴의 수동 조정으로 바로잡으세요.{% endif %}</p>
+        </p>
     {% endif %}
 
     {% if history %}
@@ -63,7 +60,7 @@
     <ul class="plain">
       {% for h in history %}
       <li><a href="{{ url_for('admin.application_detail', app_id=h.id) }}">#{{ h.id }} {{ h|app_title }}</a>
-          {{ h.event_date or '' }} {{ h.amount|won }}P {{ status_badge(h.status) }}</li>
+          {{ h.event_date or '' }} {{ h.amount|won }}원 {{ status_badge(h.status) }}</li>
       {% endfor %}
     </ul>
     {% endif %}

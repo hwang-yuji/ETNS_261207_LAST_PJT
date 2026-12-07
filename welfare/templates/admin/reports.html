@@ -2,7 +2,7 @@
 {% block title %}통계{% endblock %}
 {% block content %}
 <div class="page-head">
-  <h1>{{ year }}년 통계</h1>
+  <h1>{{ year }}년 경조사 통계 <span class="muted small">{{ g.company.name }}</span></h1>
   <div class="filters">
     <form method="get" class="inline">
       <select name="year" onchange="this.form.submit()">
@@ -14,18 +14,17 @@
 </div>
 
 <section class="card">
-  <h2>월별 포인트 흐름</h2>
+  <h2>월별 경조사 지급 (승인일 기준)</h2>
   <table>
-    <thead><tr><th>월</th><th class="num">연간 지급</th><th class="num">경조사 지급</th><th class="num">복지포인트 사용</th><th class="num">수동 조정</th></tr></thead>
+    <thead><tr><th>월</th><th class="num">승인 건수</th><th class="num">지급 금액</th></tr></thead>
     <tbody>
-    {% set ns = namespace(a=0, e=0, w=0, j=0) %}
+    {% set ns = namespace(c=0, t=0) %}
     {% for m, v in monthly.items() %}
-      {% set ns.a = ns.a + v.ANNUAL_GRANT %}{% set ns.e = ns.e + v.EVENT_PAY %}{% set ns.w = ns.w + v.WELFARE_USE %}{% set ns.j = ns.j + v.ADJUST %}
-      <tr><td>{{ m }}월</td><td class="num">{{ v.ANNUAL_GRANT|won }}</td><td class="num">{{ v.EVENT_PAY|won }}</td>
-          <td class="num">{{ v.WELFARE_USE|won }}</td><td class="num">{{ v.ADJUST|won }}</td></tr>
+      {% set ns.c = ns.c + v.cnt %}{% set ns.t = ns.t + v.total %}
+      <tr><td>{{ m }}월</td><td class="num">{{ v.cnt }}건</td><td class="num">{{ v.total|won }}원</td></tr>
     {% endfor %}
     </tbody>
-    <tfoot><tr><th>합계</th><th class="num">{{ ns.a|won }}</th><th class="num">{{ ns.e|won }}</th><th class="num">{{ ns.w|won }}</th><th class="num">{{ ns.j|won }}</th></tr></tfoot>
+    <tfoot><tr><th>합계</th><th class="num">{{ ns.c }}건</th><th class="num">{{ ns.t|won }}원</th></tr></tfoot>
   </table>
 </section>
 
@@ -33,11 +32,10 @@
   <section class="card">
     <h2>부서별 승인 (처리일 기준)</h2>
     <table>
-      <thead><tr><th>부서</th><th class="num">경조사</th><th class="num">복지포인트</th></tr></thead>
+      <thead><tr><th>부서</th><th class="num">건수</th><th class="num">금액</th></tr></thead>
       <tbody>
       {% for r in by_dept %}
-        <tr><td>{{ r.dept }}</td><td class="num">{{ r.event_cnt or 0 }}건 / {{ r.event_sum|won }}P</td>
-            <td class="num">{{ r.welfare_cnt or 0 }}건 / {{ r.welfare_sum|won }}P</td></tr>
+        <tr><td>{{ r.dept }}</td><td class="num">{{ r.event_cnt or 0 }}건</td><td class="num">{{ r.event_sum|won }}원</td></tr>
       {% else %}<tr><td colspan="3" class="muted">승인 내역이 없습니다.</td></tr>{% endfor %}
       </tbody>
     </table>
@@ -48,7 +46,7 @@
       <thead><tr><th>유형</th><th class="num">건수</th><th class="num">금액</th></tr></thead>
       <tbody>
       {% for r in by_kind %}
-        <tr><td>{{ r.kind }}</td><td class="num">{{ r.cnt }}</td><td class="num">{{ r.total|won }}P</td></tr>
+        <tr><td>{{ r.kind }}</td><td class="num">{{ r.cnt }}</td><td class="num">{{ r.total|won }}원</td></tr>
       {% else %}<tr><td colspan="3" class="muted">승인 내역이 없습니다.</td></tr>{% endfor %}
       </tbody>
     </table>

@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% from "_macros.html" import csrf, attachment_list, status_badge, limit_box %}
-{% block title %}{{ '신청서 수정' if app else '신청하기' }}{% endblock %}
+{% block title %}{{ '신청서 수정' if app else '경조사 신청하기' }}{% endblock %}
 {% block content %}
-<h1>{{ '신청서 수정 (신청번호 ' ~ app.id ~ ')' if app else '신청하기' }} {% if app %}{{ status_badge(app.status) }}{% endif %}</h1>
+<h1>{{ '신청서 수정 (신청번호 ' ~ app.id ~ ')' if app else '경조사 신청하기' }} {% if app %}{{ status_badge(app.status) }}{% endif %}</h1>
 
 {% if app and app.status == 'SUPPLEMENT' %}
 <div class="notice">보완요청 사유: {{ app.reject_reason }}</div>
@@ -10,49 +10,26 @@
 
 <form method="post" enctype="multipart/form-data" class="card form" id="apply-form">
   {{ csrf() }}
-  <fieldset class="radio-row">
-    <legend>신청 유형</legend>
-    <label><input type="radio" name="app_type" value="EVENT" {{ 'checked' if form.app_type == 'EVENT' }}> 경조사 지원금</label>
-    <label><input type="radio" name="app_type" value="WELFARE" {{ 'checked' if form.app_type == 'WELFARE' }}> 복지포인트 사용</label>
-  </fieldset>
+  <input type="hidden" name="app_type" value="EVENT">
 
-  <div data-show="EVENT">
-    {{ limit_box(event_usage) }}
-    <label>경조사 구분
-      <select name="policy_id" id="policy">
-        <option value="">선택하세요</option>
-        {% for p in policies %}
-        <option value="{{ p.id }}" data-amount="{{ p.amount }}" data-docs="{{ p.required_docs or '' }}"
-          {{ 'selected' if form.policy_id == p.id }}>{{ p.category }} - {{ p.target }} ({{ p.amount|won }}P)</option>
-        {% endfor %}
-      </select>
-    </label>
-    <p class="hint" id="policy-info"></p>
-    <label>발생일 <span class="muted small">(발생일로부터 {{ deadline_days }}일 안에 신청)</span>
-      <input type="date" name="event_date" value="{{ form.event_date or '' }}">
-    </label>
-  </div>
+  {{ limit_box(event_usage) }}
+  <label>경조사 구분
+    <select name="policy_id" id="policy">
+      <option value="">선택하세요</option>
+      {% for p in policies %}
+      <option value="{{ p.id }}" data-amount="{{ p.amount }}" data-docs="{{ p.required_docs or '' }}"
+        {{ 'selected' if form.policy_id == p.id }}>{{ p.category }} - {{ p.target }} ({{ p.amount|won }}원)</option>
+      {% endfor %}
+    </select>
+  </label>
+  <p class="hint" id="policy-info"></p>
+  <label>발생일 <span class="muted small">(발생일로부터 {{ deadline_days }}일 안에 신청)</span>
+    <input type="date" name="event_date" value="{{ form.event_date or '' }}">
+  </label>
 
-  <div data-show="WELFARE">
-    {{ limit_box(welfare_usage) }}
-    <label>사용 항목
-      <select name="welfare_item">
-        <option value="">선택하세요</option>
-        {% for item in welfare_items %}
-        <option {{ 'selected' if form.welfare_item == item }}>{{ item }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <label>사용일<input type="date" name="event_date" value="{{ form.event_date or '' }}"></label>
-    <label>사용 금액 <span class="muted small">(신청 가능 {{ welfare_usage.remaining|won }}P)</span>
-      <input type="number" name="amount" id="welfare-amount" min="1" step="1" value="{{ form.amount or '' }}">
-    </label>
-    <p class="hint">영수증 금액만큼 포인트 잔액 안에서 정산을 신청합니다.</p>
-  </div>
+  <label>사유·내용<textarea name="reason" rows="3" maxlength="1000" placeholder="예: 본인 결혼(2026-11-28), 청첩장 첨부">{{ form.reason or '' }}</textarea></label>
 
-  <label>사유·내용<textarea name="reason" rows="3" maxlength="1000">{{ form.reason or '' }}</textarea></label>
-
-  <label>증빙 서류 <span class="muted small">(PDF·JPG·PNG, 파일당 10MB, 최대 {{ max_files }}개)</span>
+  <label>증빙 서류 <span class="muted small">(PDF·JPG·PNG, 파일당 10MB, 최대 {{ max_files }}개 · 주민등록번호 뒷자리는 가려서 올려 주세요)</span>
     <input type="file" name="files" multiple accept=".pdf,.jpg,.jpeg,.png">
   </label>
   {% if app %}
@@ -75,34 +52,25 @@
   const form = document.getElementById('apply-form');
   const policy = document.getElementById('policy');
   const info = document.getElementById('policy-info');
+  const warn = document.getElementById('limit-warn');
+  const submitBtn = document.getElementById('submit-btn');
   function sync() {
-    const type = (form.querySelector('input[name=app_type]:checked') || {}).value;
-    form.querySelectorAll('[data-show]').forEach(el => {
-      const on = el.dataset.show === type;
-      el.hidden = !on;
-      el.querySelectorAll('input,select,textarea').forEach(i => i.disabled = !on);
-    });
     const opt = policy.selectedOptions[0];
     info.textContent = opt && opt.value
-      ? '지급 포인트: ' + Number(opt.dataset.amount).toLocaleString() + 'P · 필수 증빙: ' + (opt.dataset.docs || '-')
+      ? '지원 금액: ' + Number(opt.dataset.amount).toLocaleString() + '원 · 필수 증빙: ' + (opt.dataset.docs || '-')
       : '';
-
     // 남은 금액을 넘으면 미리 안내하고 제출 버튼을 막는다 (최종 판단은 서버가 한다)
-    const box = form.querySelector('[data-show="' + type + '"] .limit');
+    const box = form.querySelector('.limit');
     const remaining = box ? Number(box.dataset.remaining) : Infinity;
-    let amount = 0;
-    if (type === 'EVENT' && opt && opt.value) amount = Number(opt.dataset.amount);
-    if (type === 'WELFARE') amount = Number(document.getElementById('welfare-amount').value || 0);
+    const amount = opt && opt.value ? Number(opt.dataset.amount) : 0;
     const over = amount > 0 && amount > remaining;
     warn.hidden = !over;
     warn.textContent = over
       ? '지원 범위를 초과하여 지원할 수 없습니다. 신청 금액 ' + amount.toLocaleString() +
-        'P가 남은 금액 ' + remaining.toLocaleString() + 'P보다 많습니다.'
+        '원이 남은 금액 ' + remaining.toLocaleString() + '원보다 많습니다.'
       : '';
     submitBtn.disabled = over;
   }
-  const warn = document.getElementById('limit-warn');
-  const submitBtn = document.getElementById('submit-btn');
   form.addEventListener('change', sync);
   form.addEventListener('input', sync);
   sync();

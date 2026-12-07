@@ -1,21 +1,20 @@
 {% extends "base.html" %}
 {% from "_macros.html" import status_badge, csrf, limit_box %}
 {% block content %}
-<h1>{{ g.user.name }}님, 안녕하세요</h1>
+<h1>{{ g.user.name }}님, 안녕하세요 <span class="muted small">{{ g.user.company_name or '' }}</span></h1>
 <div class="stats">
-  <div class="stat"><span>포인트 잔액</span><strong>{{ balance|won }}P</strong></div>
-  <div class="stat"><span>올해 경조사 지급</span><strong>{{ sums.event_pay|won }}P</strong></div>
-  <div class="stat"><span>올해 복지포인트 사용</span><strong>{{ sums.welfare_use|won }}P</strong></div>
+  <div class="stat"><span>올해 지원받은 금액</span><strong>{{ event_usage.approved|won }}원</strong></div>
+  <div class="stat"><span>올해 남은 지원 한도</span><strong>{{ event_usage.remaining|won }}원</strong></div>
+  <div class="stat"><span>진행 중인 신청</span><strong>{{ counts.ongoing }}건</strong></div>
 </div>
 
-<div class="grid2 limits">
+<div class="limits">
   {{ limit_box(event_usage) }}
-  {{ limit_box(welfare_usage) }}
 </div>
 
 <div class="actions">
-  <a class="btn primary" href="{{ url_for('employee.apply_new', type='EVENT') }}">경조사 신청</a>
-  <a class="btn primary" href="{{ url_for('employee.apply_new', type='WELFARE') }}">복지포인트 사용 신청</a>
+  <a class="btn primary" href="{{ url_for('employee.apply_new') }}">경조사 신청하기</a>
+  <a class="btn" href="{{ url_for('employee.my_applications') }}">내 신청 내역</a>
 </div>
 
 <div class="grid2">

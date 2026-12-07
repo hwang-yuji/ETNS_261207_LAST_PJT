@@ -52,6 +52,21 @@ main.wrap { padding-bottom: 64px; }
 .badge { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--primary);
   color: #fff; font-size: .7rem; text-align: center; line-height: 18px; font-weight: 700; margin-left: 2px; }
 
+/* 회사 탭 (관리자) */
+.company-bar { background: #fbfbfc; border-top: 1px solid var(--line); }
+.company-tabs { display: flex; gap: 6px; align-items: center; overflow-x: auto; padding-top: 8px; padding-bottom: 8px; }
+.company-tab { display: inline-flex; align-items: center; gap: 6px; padding: 7px 16px; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: #fff; color: var(--text); font-size: .88rem; font-weight: 700;
+  white-space: nowrap; transition: border-color .15s, background .15s, color .15s; }
+.company-tab:hover { border-color: var(--primary); color: var(--primary-d); text-decoration: none; }
+.company-tab.on { background: var(--primary); border-color: var(--primary); color: #fff;
+  box-shadow: 0 4px 12px rgba(255, 106, 19, .25); }
+.company-tab .count { min-width: 20px; padding: 0 6px; border-radius: 10px; font-size: .72rem; line-height: 18px;
+  text-align: center; background: var(--primary-l); color: var(--primary-d); }
+.company-tab.on .count { background: rgba(255, 255, 255, .25); color: #fff; }
+.company-tab.manage { border-style: dashed; color: var(--muted); font-weight: 600; margin-left: auto; }
+.company-tab.manage.on { background: var(--primary-l); color: var(--primary-d); border-color: var(--primary); box-shadow: none; }
+
 /* 카드·레이아웃 */
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px;
   margin-bottom: 20px; box-shadow: var(--shadow); }
@@ -210,7 +225,7 @@ tr.inactive td { color: #a1a1a6; }
 .limit-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 0 0 14px; }
 .limit-grid > div { background: #fafafb; border-radius: var(--radius-s); padding: 10px 12px; }
 .limit-grid dt { color: var(--muted); font-size: .76rem; font-weight: 600; }
-.limit-grid dd { margin: 2px 0 0; font-weight: 800; font-variant-numeric: tabular-nums; }
+.limit-grid dd { margin: 2px 0 0; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .limit-grid .remain { background: var(--primary-l); }
 .limit-grid .remain dd { color: var(--primary-d); font-size: 1.1rem; }
 .bar { height: 8px; background: #efeff1; border-radius: 999px; overflow: hidden; }

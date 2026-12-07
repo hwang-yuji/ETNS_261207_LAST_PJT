@@ -23,8 +23,7 @@ EMP_PW = "Welfare#2026"
 
 PG_URL = os.environ.get("WELFARE_TEST_DATABASE_URL")
 PG_SCHEMA = "welfare_test"
-PG_SCHEMA_SQL = (Path(__file__).resolve().parents[2] / "supabase" / "migrations"
-                 / "20261207010000_welfare_schema.sql")
+PG_MIGRATIONS = sorted((Path(__file__).resolve().parents[2] / "supabase" / "migrations").glob("*_welfare_*.sql"))
 
 
 def reset_pg_schema():
@@ -33,7 +32,9 @@ def reset_pg_schema():
         conn.execute(f'DROP SCHEMA IF EXISTS "{PG_SCHEMA}" CASCADE')
         conn.execute(f'CREATE SCHEMA "{PG_SCHEMA}"')
         conn.execute(f'SET search_path TO "{PG_SCHEMA}"')
-        conn._conn.execute(PG_SCHEMA_SQL.read_text(encoding="utf-8"))
+        for sql_file in PG_MIGRATIONS:
+            if "storage" not in sql_file.name:
+                conn._conn.execute(sql_file.read_text(encoding="utf-8"))
         conn.commit()
     finally:
         conn.close()
@@ -87,15 +88,15 @@ class Base(unittest.TestCase):
     def login(self, client, emp_no, pw, admin=False):
         return self.post(client, "/admin/login" if admin else "/login", {"emp_no": emp_no, "password": pw})
 
-    def create_employee(self, emp_no, name="직원"):
+    def create_employee(self, emp_no, name="직원", department_id="1"):
         r = self.post(self.admin, "/admin/users/new",
-                      {"emp_no": emp_no, "name": name, "role": "EMPLOYEE", "department_id": "1"})
+                      {"emp_no": emp_no, "name": name, "role": "EMPLOYEE", "department_id": department_id})
         self.assertEqual(r.status_code, 302, r.get_data(as_text=True))
         with self.db() as c:
             return c.execute("SELECT id FROM user WHERE emp_no=?", (emp_no,)).fetchone()["id"]
 
-    def employee_client(self, emp_no, name="직원"):
-        uid = self.create_employee(emp_no, name)
+    def employee_client(self, emp_no, name="직원", department_id="1"):
+        uid = self.create_employee(emp_no, name, department_id)
         client = self.app.test_client()
         self.login(client, emp_no, "12345")
         r = self.post(client, "/password/change",
@@ -107,12 +108,6 @@ class Base(unittest.TestCase):
         data = {"app_type": "EVENT", "policy_id": str(policy_id),
                 "event_date": (event_date or date.today()).isoformat(), "reason": "테스트", "action": action}
         data["files"] = files if files is not None else [(io.BytesIO(PDF), "증빙.pdf")]
-        return self.post(client, "/apply/new", data, content_type="multipart/form-data")
-
-    def apply_welfare(self, client, amount, files=None):
-        data = {"app_type": "WELFARE", "welfare_item": "건강검진", "amount": str(amount),
-                "event_date": date.today().isoformat(), "action": "submit",
-                "files": files if files is not None else [(io.BytesIO(PNG), "영수증.png")]}
         return self.post(client, "/apply/new", data, content_type="multipart/form-data")
 
     def last_app_id(self):
@@ -137,7 +132,7 @@ class AcceptanceTest(Base):
         r = self.login(c, "E001", "12345")
         self.assertEqual(r.status_code, 302)
         self.assertIn("/password/change", r.headers["Location"])
-        for url in ("/", "/apply/new", "/my/points"):
+        for url in ("/", "/apply/new", "/my/applications"):
             r = c.get(url)
             self.assertEqual(r.status_code, 302, url)
             self.assertIn("/password/change", r.headers["Location"])
@@ -177,9 +172,9 @@ class AcceptanceTest(Base):
         with c.session_transaction() as s:
             self.assertNotIn("uid", s)
         self.login(c, "E004", EMP_PW)
-        for url in ("/admin/", "/admin/users", "/admin/applications", "/admin/points"):
+        for url in ("/admin/", "/admin/users", "/admin/applications", "/admin/companies"):
             self.assertEqual(c.get(url).status_code, 403, url)
-        r = self.post(c, "/admin/points/adjust", {"emp_no": "E004", "amount": "999999", "memo": "x"})
+        r = self.post(c, "/admin/companies", {"name": "해킹"})
         self.assertEqual(r.status_code, 403)
         # 관리자도 직원 로그인 화면으로는 못 들어간다
         other = self.app.test_client()
@@ -242,22 +237,19 @@ class AcceptanceTest(Base):
         self.post(self.admin, f"/admin/applications/{app_id}/decide", {"decision": "approve"})
         self.assertEqual(self.balance(uid), 500000)
 
-    # 8
-    def test_welfare_over_balance_cannot_be_approved(self):
-        c, uid = self.employee_client("E009")
-        self.assertEqual(self.apply_welfare(c, 1000).status_code, 400)       # 잔액 0
-        self.post(self.admin, "/admin/points/adjust", {"emp_no": "E009", "amount": "100000", "memo": "테스트 지급"})
-        self.assertEqual(self.apply_welfare(c, 80000).status_code, 302)
-        app_id = self.last_app_id()
-        self.post(self.admin, "/admin/points/adjust", {"emp_no": "E009", "amount": "-50000", "memo": "회수"})
-        self.post(self.admin, f"/admin/applications/{app_id}/decide", {"decision": "approve"})
-        self.assertEqual(self.balance(uid), 50000)
-        with self.db() as conn:
-            self.assertEqual(conn.execute("SELECT status FROM application WHERE id=?", (app_id,)).fetchone()[0],
-                             "SUBMITTED")
-        self.post(self.admin, "/admin/points/adjust", {"emp_no": "E009", "amount": "50000", "memo": "재지급"})
-        self.post(self.admin, f"/admin/applications/{app_id}/decide", {"decision": "approve"})
-        self.assertEqual(self.balance(uid), 20000)
+    # 8 복지포인트는 없앴다: WELFARE로 보내도 경조사로만 처리된다
+    def test_welfare_points_removed(self):
+        c, _ = self.employee_client("E009")
+        r = self.post(c, "/apply/new", {"app_type": "WELFARE", "welfare_item": "건강검진", "amount": "1000",
+                                        "event_date": date.today().isoformat(), "action": "submit",
+                                        "files": [(io.BytesIO(PNG), "영수증.png")]},
+                      content_type="multipart/form-data")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("경조사 구분을 선택해 주세요", r.get_data(as_text=True))
+        self.assertNotIn("복지포인트", c.get("/apply/new").get_data(as_text=True))
+        self.assertNotIn("복지포인트", c.get("/").get_data(as_text=True))
+        self.assertEqual(c.get("/my/points").status_code, 404)
+        self.assertEqual(self.admin.get("/admin/points").status_code, 404)
 
     # 9
     def test_reject_and_supplement_need_reason(self):
@@ -290,11 +282,10 @@ class AcceptanceTest(Base):
         self.post(self.admin, f"/admin/applications/{app_id}/decide", {"decision": "approve"})
         self.login(self.app.test_client(), "E011", "bad-password")
         self.post(self.admin, f"/admin/users/{uid}/reset-password")
-        self.post(self.admin, "/admin/points/adjust", {"emp_no": "E011", "amount": "10", "memo": "x"})
         e2 = self.create_employee("E012")
         self.post(self.admin, f"/admin/users/{e2}/edit", {"name": "직원", "role": "ADMIN", "is_active": "1"})
         actions = self.audit_actions()
-        for expected in ("LOGIN_OK", "LOGIN_FAIL", "PW_CHANGE", "PW_RESET", "POINT_ADJUST", "USER_CREATE",
+        for expected in ("LOGIN_OK", "LOGIN_FAIL", "PW_CHANGE", "PW_RESET", "USER_CREATE",
                          "ROLE_CHANGE", "APP_SUBMIT", "APP_APPROVE"):
             self.assertIn(expected, actions)
         self.assertEqual(self.admin.get("/admin/audit").status_code, 200)
@@ -322,7 +313,7 @@ class SupportLimitTest(Base):
         self.apply_event(c, policy_id=1)                 # 결혼(본인) 500,000
         self.approve(self.last_app_id())
         page = c.get("/").get_data(as_text=True)
-        for text in ("총 지원가능 금액", "600,000P", "지원받은 금액", "500,000P", "남은 금액", "100,000P"):
+        for text in ("총 지원가능 금액", "600,000원", "지원받은 금액", "500,000원", "남은 금액", "100,000원"):
             self.assertIn(text, page)
         form = c.get("/apply/new").get_data(as_text=True)
         self.assertIn('data-remaining="100000"', form)
@@ -336,7 +327,7 @@ class SupportLimitTest(Base):
         self.assertEqual(r.status_code, 400)
         page = r.get_data(as_text=True)
         self.assertIn(self.OVER, page)
-        self.assertIn("남은 금액은 100,000P", page)
+        self.assertIn("남은 금액은 100,000원", page)
         # 임시저장은 한도와 관계없이 된다
         r = self.apply_event(c, policy_id=5, event_date=date.today() - timedelta(days=1), action="draft")
         self.assertEqual(r.status_code, 302)
@@ -364,15 +355,6 @@ class SupportLimitTest(Base):
         self.approve(app_id)
         self.assertEqual(self.status(app_id), "APPROVED")
         self.assertIn("LIMIT_UPDATE", self.audit_actions())
-
-    def test_welfare_pending_counts_against_balance(self):
-        c, _ = self.employee_client("L005")
-        self.post(self.admin, "/admin/points/adjust", {"emp_no": "L005", "amount": "100000", "memo": "지급"})
-        self.assertEqual(self.apply_welfare(c, 70000).status_code, 302)
-        r = self.apply_welfare(c, 40000)
-        self.assertEqual(r.status_code, 400)
-        self.assertIn(self.OVER, r.get_data(as_text=True))
-        self.assertEqual(self.apply_welfare(c, 30000).status_code, 302)
 
     def test_supplement_resubmit_does_not_count_itself(self):
         c, _ = self.employee_client("L006")
@@ -417,7 +399,7 @@ class RuleTest(Base):
             self.assertEqual(conn.execute("SELECT role FROM user WHERE id=1").fetchone()[0], "ADMIN")
 
     def test_csrf_required(self):
-        r = self.admin.post("/admin/points/adjust", data={"emp_no": "admin", "amount": "1", "memo": "x"})
+        r = self.admin.post("/admin/departments", data={"name": "토큰없음"})
         self.assertEqual(r.status_code, 400)
 
     def test_deactivated_user_logged_out(self):
@@ -445,24 +427,92 @@ class RuleTest(Base):
         self.assertNotIn("C002", rows)
         self.assertNotIn("C004", rows)
 
-    def test_annual_grant_once_per_year(self):
-        _, uid = self.employee_client("E023")
-        self.post(self.admin, "/admin/points/grant", {"amount": "1000000"})
-        self.post(self.admin, "/admin/points/grant", {"amount": "1000000"})
-        self.assertEqual(self.balance(uid), 1000000)
-
     def test_all_pages_render(self):
         c, _ = self.employee_client("E024")
         self.apply_event(c)
         app_id = self.last_app_id()
         for url in ("/admin/", "/admin/users", "/admin/users/new", "/admin/users/2/edit", "/admin/departments",
                     "/admin/applications", "/admin/applications?status=all", f"/admin/applications/{app_id}",
-                    "/admin/points", "/admin/policies", "/admin/reports", "/admin/reports/export.csv",
+                    "/admin/companies", "/admin/policies", "/admin/reports", "/admin/reports/export.csv",
                     "/admin/audit", "/admin/users/import/sample.csv"):
             self.assertEqual(self.admin.get(url).status_code, 200, url)
-        for url in ("/", "/apply/new", "/apply/new?type=WELFARE", f"/apply/{app_id}", "/my/applications",
-                    "/my/points", "/password/change"):
+        for url in ("/", "/apply/new", f"/apply/{app_id}", "/my/applications", "/password/change"):
             self.assertEqual(c.get(url).status_code, 200, url)
+
+
+class CompanyTest(Base):
+    """여러 회사: 관리자 화면은 회사 탭별로, 직원은 자기 회사 기준만."""
+
+    def add_company(self, name):
+        r = self.post(self.admin, "/admin/companies", {"name": name})
+        self.assertEqual(r.status_code, 302)
+        with self.db() as conn:
+            cid = conn.execute("SELECT id FROM company WHERE name=?", (name,)).fetchone()["id"]
+            dept = conn.execute("SELECT MIN(id) FROM department WHERE company_id=?", (cid,)).fetchone()[0]
+            pol = conn.execute("SELECT MIN(id) FROM event_policy WHERE company_id=?", (cid,)).fetchone()[0]
+        return cid, str(dept), pol
+
+    def test_existing_data_belongs_to_first_company(self):
+        with self.db() as conn:
+            self.assertEqual(conn.execute("SELECT name FROM company").fetchone()[0], "이트너스")
+            for table in ("department", "user", "event_policy"):
+                self.assertEqual(conn.execute(f"SELECT COUNT(*) FROM {table} WHERE company_id IS NULL")
+                                 .fetchone()[0], 0, table)
+
+    def test_admin_tabs_split_by_company(self):
+        a, _ = self.employee_client("A001", "이트너스직원")
+        self.apply_event(a, policy_id=1)
+
+        _, sam_dept, sam_pol = self.add_company("삼트너스")       # 추가하면 그 회사 탭으로 바뀐다
+        b, _ = self.employee_client("B001", "삼트너스직원", department_id=sam_dept)
+        self.assertEqual(self.apply_event(b, policy_id=sam_pol).status_code, 302)
+        b_app = self.last_app_id()
+
+        page = self.admin.get("/admin/applications").get_data(as_text=True)
+        self.assertIn("삼트너스직원 <span", page)
+        self.assertNotIn("이트너스직원 <span", page)
+        users = self.admin.get("/admin/users").get_data(as_text=True)
+        self.assertIn("B001", users)
+        self.assertNotIn("A001", users)
+
+        self.admin.get("/admin/company/1")
+        page = self.admin.get("/admin/applications").get_data(as_text=True)
+        self.assertIn("이트너스직원 <span", page)
+        self.assertNotIn("삼트너스직원 <span", page)
+        # 다른 회사 신청 상세를 열면 탭이 그 회사로 바뀐다
+        self.assertEqual(self.admin.get(f"/admin/applications/{b_app}").status_code, 200)
+        self.assertNotIn("이트너스직원 <span", self.admin.get("/admin/applications").get_data(as_text=True))
+
+    def test_employee_sees_only_own_company_policies(self):
+        _, sam_dept, sam_pol = self.add_company("삼트너스")
+        b, _ = self.employee_client("B002", department_id=sam_dept)
+        form = b.get("/apply/new").get_data(as_text=True)
+        self.assertIn(f'value="{sam_pol}"', form)
+        self.assertNotIn('value="1" data-amount', form)
+        self.assertEqual(self.apply_event(b, policy_id=1).status_code, 400)   # 이트너스 기준으로는 신청 불가
+
+    def test_limit_and_policies_are_per_company(self):
+        _, _, sam_pol = self.add_company("삼트너스")
+        self.post(self.admin, "/admin/settings/event-limit", {"limit": "700000"})
+        self.post(self.admin, f"/admin/policies/{sam_pol}/update",
+                  {"amount": "450000", "required_docs": "청첩장", "is_active": "1"})
+        self.assertIn('value="700000"', self.admin.get("/admin/policies").get_data(as_text=True))
+        self.admin.get("/admin/company/1")
+        page = self.admin.get("/admin/policies").get_data(as_text=True)
+        self.assertIn('value="1000000"', page)
+        self.assertNotIn('value="450000"', page)
+        # 지금 탭이 아닌 회사의 기준은 고칠 수 없다
+        r = self.post(self.admin, f"/admin/policies/{sam_pol}/update",
+                      {"amount": "1", "required_docs": "", "is_active": "1"})
+        self.assertEqual(r.status_code, 404)
+
+    def test_same_department_name_in_two_companies(self):
+        self.add_company("삼트너스")                                # 기본 부서명이 이트너스와 같다
+        with self.db() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM department WHERE name='개발팀'").fetchone()[0], 2)
+        self.post(self.admin, "/admin/companies", {"name": "삼트너스"})   # 같은 이름은 거절
+        with self.db() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM company").fetchone()[0], 2)
 
 
 if __name__ == "__main__":

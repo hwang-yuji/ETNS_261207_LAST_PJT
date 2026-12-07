@@ -15,10 +15,18 @@ from flask import current_app, g
 from werkzeug.security import generate_password_hash
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS department (
+CREATE TABLE IF NOT EXISTS company (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL UNIQUE,
     created_at  DATETIME DEFAULT (datetime('now','localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS department (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    company_id  INTEGER REFERENCES company(id),
+    name        TEXT NOT NULL,
+    created_at  DATETIME DEFAULT (datetime('now','localtime')),
+    UNIQUE (company_id, name)
 );
 
 CREATE TABLE IF NOT EXISTS user (
@@ -37,7 +45,8 @@ CREATE TABLE IF NOT EXISTS user (
     locked_until    DATETIME,
     is_active       INTEGER NOT NULL DEFAULT 1,
     pw_changed_at   DATETIME,
-    created_at      DATETIME DEFAULT (datetime('now','localtime'))
+    created_at      DATETIME DEFAULT (datetime('now','localtime')),
+    company_id      INTEGER REFERENCES company(id)
 );
 
 CREATE TABLE IF NOT EXISTS event_policy (
@@ -46,7 +55,8 @@ CREATE TABLE IF NOT EXISTS event_policy (
     target          TEXT NOT NULL,
     amount          INTEGER NOT NULL,
     required_docs   TEXT,
-    is_active       INTEGER NOT NULL DEFAULT 1
+    is_active       INTEGER NOT NULL DEFAULT 1,
+    company_id      INTEGER REFERENCES company(id)
 );
 
 CREATE TABLE IF NOT EXISTS application (
@@ -122,6 +132,7 @@ CREATE INDEX IF NOT EXISTS idx_att_app     ON attachment(application_id);
 CREATE INDEX IF NOT EXISTS idx_noti_user   ON notification(user_id, is_read);
 """
 
+DEFAULT_COMPANY = "이트너스"
 DEFAULT_DEPARTMENTS = ["경영지원팀", "인사팀", "개발팀", "영업팀"]
 
 DEFAULT_POLICIES = [
@@ -296,6 +307,48 @@ def close_db(exc=None):
         conn.close()
 
 
+def _migrate_sqlite(conn):
+    """예전 SQLite 파일에 회사(company) 구분을 더한다. 새 파일이면 할 일 없음."""
+    def cols(table):
+        return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+
+    for table in ("user", "event_policy"):
+        if "company_id" not in cols(table):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN company_id INTEGER REFERENCES company(id)")
+    if "company_id" not in cols("department"):
+        # 부서명 UNIQUE를 회사별 UNIQUE로 바꾸려면 테이블을 다시 만들어야 한다
+        conn.commit()
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.executescript("""
+            CREATE TABLE department_new (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                company_id  INTEGER REFERENCES company(id),
+                name        TEXT NOT NULL,
+                created_at  DATETIME DEFAULT (datetime('now','localtime')),
+                UNIQUE (company_id, name)
+            );
+            INSERT INTO department_new (id, name, created_at) SELECT id, name, created_at FROM department;
+            DROP TABLE department;
+            ALTER TABLE department_new RENAME TO department;
+        """)
+        conn.execute("PRAGMA foreign_keys = ON")
+    conn.executescript("""
+        CREATE INDEX IF NOT EXISTS idx_user_company   ON user(company_id);
+        CREATE INDEX IF NOT EXISTS idx_policy_company ON event_policy(company_id);
+    """)
+
+
+def seed_company(conn, name):
+    """회사를 만들고 기본 부서·경조사 기준을 넣는다. 새 회사 id를 돌려준다."""
+    cid = conn.execute("INSERT INTO company (name) VALUES (?)", (name,)).lastrowid
+    conn.executemany("INSERT INTO department (company_id, name) VALUES (?,?)",
+                     [(cid, n) for n in DEFAULT_DEPARTMENTS])
+    conn.executemany(
+        "INSERT INTO event_policy (company_id, category, target, amount, required_docs) VALUES (?,?,?,?,?)",
+        [(cid, *p) for p in DEFAULT_POLICIES])
+    return cid
+
+
 def init_db(app):
     cfg = app.config
     conn = connect(db_target(cfg), cfg.get("DB_SCHEMA"))
@@ -303,13 +356,16 @@ def init_db(app):
         if not is_postgres(cfg):
             # PostgreSQL 스키마는 Supabase 마이그레이션으로 만든다.
             conn.executescript(SCHEMA)
-        if conn.execute("SELECT COUNT(*) FROM department").fetchone()[0] == 0:
-            conn.executemany("INSERT INTO department (name) VALUES (?)",
-                             [(n,) for n in DEFAULT_DEPARTMENTS])
-        if conn.execute("SELECT COUNT(*) FROM event_policy").fetchone()[0] == 0:
-            conn.executemany(
-                "INSERT INTO event_policy (category, target, amount, required_docs) VALUES (?,?,?,?)",
-                DEFAULT_POLICIES)
+            _migrate_sqlite(conn)
+        if conn.execute("SELECT COUNT(*) FROM company").fetchone()[0] == 0:
+            if conn.execute("SELECT COUNT(*) FROM department").fetchone()[0] == 0:
+                seed_company(conn, DEFAULT_COMPANY)          # 새 DB
+            else:
+                conn.execute("INSERT INTO company (name) VALUES (?)", (DEFAULT_COMPANY,))
+        # 회사 구분이 생기기 전 데이터는 첫 회사 소속으로
+        first = conn.execute("SELECT MIN(id) FROM company").fetchone()[0]
+        for table in ("department", "user", "event_policy"):
+            conn.execute(f"UPDATE {table} SET company_id=? WHERE company_id IS NULL", (first,))
         conn.execute("INSERT INTO setting (key, value) VALUES ('EVENT_ANNUAL_LIMIT', ?) "
                      "ON CONFLICT(key) DO NOTHING",
                      (str(cfg["DEFAULT_EVENT_ANNUAL_LIMIT"]),))
@@ -318,9 +374,9 @@ def init_db(app):
             # 관리자 초기 비밀번호: 설정 INITIAL_ADMIN_PASSWORD가 있으면 그 값 (공개 서버용)
             admin_pw = cfg.get("INITIAL_ADMIN_PASSWORD") or cfg["INITIAL_PASSWORD"]
             conn.execute(
-                """INSERT INTO user (emp_no, name, department_id, position, role, password_hash, must_change_pw)
-                   VALUES ('admin', '관리자', ?, '관리자', 'ADMIN', ?, 1)""",
-                (dept["id"] if dept else None, generate_password_hash(admin_pw)))
+                """INSERT INTO user (emp_no, name, department_id, position, role, password_hash, must_change_pw,
+                                     company_id) VALUES ('admin', '관리자', ?, '관리자', 'ADMIN', ?, 1, ?)""",
+                (dept["id"] if dept else None, generate_password_hash(admin_pw), first))
         conn.commit()
     finally:
         conn.close()

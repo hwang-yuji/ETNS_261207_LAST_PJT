@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ff6a13">
-  <title>{% block title %}경조사·복지포인트{% endblock %}</title>
+  <title>{% block title %}경조사 지원{% endblock %}</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
@@ -18,8 +18,8 @@
 <header class="topbar">
   <div class="wrap topbar-inner">
     <a class="brand" href="{{ url_for('admin.dashboard') if is_admin else url_for('employee.dashboard') }}">
-      <span class="brand-mark" aria-hidden="true">복</span>
-      경조사·복지포인트{% if is_admin %} <span class="tag">관리자</span>{% endif %}
+      <span class="brand-mark" aria-hidden="true">경</span>
+      경조사 지원{% if is_admin %} <span class="tag">관리자</span>{% elif g.user and g.user.company_name %} <span class="tag">{{ g.user.company_name }}</span>{% endif %}
     </a>
     {% if g.user %}
       {% if not g.user.must_change_pw %}
@@ -29,15 +29,13 @@
           {% call nav_link('admin.applications', '신청 검토', 'admin.application') %}{% if pending_count %} <span class="badge">{{ pending_count }}</span>{% endif %}{% endcall %}
           {{ nav_link('admin.users', '조직원', 'admin.user') }}
           {{ nav_link('admin.departments', '부서', 'admin.department') }}
-          {{ nav_link('admin.points', '포인트', 'admin.points') }}
           {{ nav_link('admin.policies', '경조사 기준', 'admin.polic') }}
           {{ nav_link('admin.reports', '통계', 'admin.reports') }}
           {{ nav_link('admin.audit_log', '감사 로그') }}
         {% else %}
           {% call nav_link('employee.dashboard', '홈') %}{% if unread_count %} <span class="badge">{{ unread_count }}</span>{% endif %}{% endcall %}
-          {{ nav_link('employee.apply_new', '신청하기', 'employee.apply') }}
+          {{ nav_link('employee.apply_new', '경조사 신청', 'employee.apply') }}
           {{ nav_link('employee.my_applications', '내 신청', 'employee.application') }}
-          {{ nav_link('employee.my_points', '포인트') }}
         {% endif %}
       </nav>
       {% endif %}
@@ -51,6 +49,21 @@
       </div>
     {% endif %}
   </div>
+  {% if is_admin and g.company and not g.user.must_change_pw %}
+  <div class="company-bar">
+    <div class="wrap company-tabs" role="tablist" aria-label="회사 선택">
+      {% for c in g.companies %}
+      <a role="tab" aria-selected="{{ 'true' if c.id == g.company.id else 'false' }}"
+         class="company-tab {{ 'on' if c.id == g.company.id else '' }}"
+         href="{{ url_for('admin.switch_company', cid=c.id, next=request.path) }}">
+        {{ c.name }}{% if g.company_pending.get(c.id) %} <span class="count">{{ g.company_pending[c.id] }}</span>{% endif %}
+      </a>
+      {% endfor %}
+      <a class="company-tab manage {{ 'on' if request.endpoint and request.endpoint.startswith('admin.compan') }}"
+         href="{{ url_for('admin.companies') }}">+ 회사 관리</a>
+    </div>
+  </div>
+  {% endif %}
 </header>
 <main class="wrap">
   {% with messages = get_flashed_messages(with_categories=true) %}
@@ -59,7 +72,7 @@
   {% block content %}{% endblock %}
 </main>
 <footer class="footer">
-  <div class="wrap">경조사·복지포인트 관리 시스템</div>
+  <div class="wrap">경조사 지원 관리 시스템</div>
 </footer>
 {% block scripts %}{% endblock %}
 </body>

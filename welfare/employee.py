@@ -22,14 +22,12 @@ def dashboard():
                        " ORDER BY a.id DESC", (uid,)).fetchall()
     notes = db.execute("SELECT * FROM notification WHERE user_id=? ORDER BY id DESC LIMIT 10",
                        (uid,)).fetchall()
-    sums = db.execute(
-        """SELECT COALESCE(SUM(CASE WHEN tx_type='EVENT_PAY' THEN amount END),0) AS event_pay,
-                  COALESCE(-SUM(CASE WHEN tx_type='WELFARE_USE' THEN amount END),0) AS welfare_use
-           FROM point_ledger WHERE user_id=? AND substr(created_at,1,4)=?""", (uid, year)).fetchone()
-    return render_template("employee/dashboard.html", balance=S.balance(db, uid),
-                           ongoing=ongoing, notes=notes, sums=sums,
-                           event_usage=S.event_usage(db, uid, date.today().year),
-                           welfare_usage=S.welfare_usage(db, uid))
+    counts = db.execute(
+        """SELECT COUNT(CASE WHEN status='APPROVED' AND substr(event_date,1,4)=? THEN 1 END) AS approved,
+                  COUNT(CASE WHEN status IN ('SUBMITTED','REVIEWING','SUPPLEMENT') THEN 1 END) AS ongoing
+           FROM application WHERE user_id=? AND app_type='EVENT'""", (year, uid)).fetchone()
+    return render_template("employee/dashboard.html", ongoing=ongoing, notes=notes, counts=counts,
+                           event_usage=S.event_usage(db, uid, date.today().year))
 
 
 @bp.post("/notifications/read")
@@ -45,15 +43,14 @@ def notifications_read():
 def _form_page(form, app_row=None, attachments=(), status=200):
     db = get_db()
     policies = db.execute(
-        "SELECT * FROM event_policy WHERE is_active=1 ORDER BY category, id").fetchall()
+        "SELECT * FROM event_policy WHERE is_active=1 AND company_id=? ORDER BY category, id",
+        (g.user["company_id"],)).fetchall()
     exclude = app_row["id"] if app_row else 0
     ev = S.parse_date(form.get("event_date"))
     return render_template(
         "employee/apply_form.html", form=form, app=app_row, attachments=attachments,
-        policies=policies, welfare_items=S.WELFARE_ITEMS,
-        balance=S.balance(db, g.user["id"]),
+        policies=policies,
         event_usage=S.event_usage(db, g.user["id"], (ev or date.today()).year, exclude),
-        welfare_usage=S.welfare_usage(db, g.user["id"], exclude),
         deadline_days=current_app.config["EVENT_DEADLINE_DAYS"],
         max_files=current_app.config["MAX_FILES_PER_APP"],
     ), status
@@ -68,12 +65,13 @@ def _save_application(app_row=None):
     submit = f.get("action") == "submit"
     today = date.today()
 
+    # 경조사만 신청할 수 있다 (복지포인트 신청은 없앴음)
     form = {
-        "app_type": f.get("app_type", ""),
+        "app_type": "EVENT",
         "policy_id": S.parse_int(f.get("policy_id")),
-        "welfare_item": f.get("welfare_item") or None,
+        "welfare_item": None,
         "event_date": f.get("event_date") or None,
-        "amount": S.parse_int(f.get("amount"), 0),
+        "amount": 0,
         "reason": f.get("reason", "").strip()[:1000],
     }
     errors = []
@@ -82,11 +80,10 @@ def _save_application(app_row=None):
         errors.append("날짜 형식이 올바르지 않습니다.")
 
     if form["app_type"] == "EVENT":
-        form["welfare_item"] = None
         policy = None
         if form["policy_id"]:
-            policy = db.execute("SELECT * FROM event_policy WHERE id=? AND is_active=1",
-                                (form["policy_id"],)).fetchone()
+            policy = db.execute("SELECT * FROM event_policy WHERE id=? AND is_active=1 AND company_id=?",
+                                (form["policy_id"], g.user["company_id"])).fetchone()
         if policy is None:
             errors.append("경조사 구분을 선택해 주세요.")
         else:
@@ -106,18 +103,6 @@ def _save_application(app_row=None):
                 usage = S.event_usage(db, uid, ev.year, app_row["id"] if app_row else 0)
                 if form["amount"] > usage["remaining"]:
                     errors.append(S.over_limit_message(usage, form["amount"]))
-    elif form["app_type"] == "WELFARE":
-        form["policy_id"] = None
-        if form["welfare_item"] not in S.WELFARE_ITEMS:
-            errors.append("복지포인트 사용 항목을 선택해 주세요.")
-        if form["amount"] <= 0:
-            errors.append("사용 금액을 1원 이상 입력해 주세요.")
-        elif submit:
-            usage = S.welfare_usage(db, uid, app_row["id"] if app_row else 0)
-            if form["amount"] > usage["remaining"]:
-                errors.append(S.over_limit_message(usage, form["amount"]))
-    else:
-        errors.append("신청 유형을 선택해 주세요.")
 
     new_files, file_errors = S.read_uploads(request.files.getlist("files"))
     errors += file_errors
@@ -171,8 +156,7 @@ def _save_application(app_row=None):
 def apply_new():
     if request.method == "POST":
         return _save_application()
-    app_type = request.args.get("type", "EVENT")
-    return _form_page({"app_type": app_type if app_type in S.TYPE_LABELS else "EVENT"})
+    return _form_page({"app_type": "EVENT"})
 
 
 def _own_application(app_id):
@@ -204,6 +188,9 @@ def application_edit(app_id):
     row = _own_application(app_id)
     if row["status"] not in S.EDITABLE_STATUSES:
         flash("임시저장 또는 보완요청 상태에서만 수정할 수 있습니다.", "error")
+        return redirect(url_for("employee.application_detail", app_id=app_id))
+    if row["app_type"] != "EVENT":
+        flash("복지포인트 신청은 더 이상 수정할 수 없습니다. 취소 후 경조사로 다시 신청해 주세요.", "error")
         return redirect(url_for("employee.application_detail", app_id=app_id))
     if request.method == "POST":
         return _save_application(row)
@@ -257,16 +244,6 @@ def my_applications():
     sql += " ORDER BY a.id DESC"
     rows, pager = S.paginate(get_db(), sql, params)
     return render_template("employee/applications.html", rows=rows, pager=pager, status=status)
-
-
-@bp.route("/my/points")
-@employee_required
-def my_points():
-    db = get_db()
-    rows, pager = S.paginate(
-        db, "SELECT * FROM point_ledger WHERE user_id=? ORDER BY id DESC", [g.user["id"]])
-    return render_template("employee/points.html", rows=rows, pager=pager,
-                           balance=S.balance(db, g.user["id"]))
 
 
 # ---------------------------------------------------------------- 증빙 다운로드 (본인 또는 관리자)

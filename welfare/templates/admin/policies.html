@@ -2,15 +2,15 @@
 {% from "_macros.html" import csrf %}
 {% block title %}경조사 기준표{% endblock %}
 {% block content %}
-<h1>경조사 기준표</h1>
+<h1>경조사 기준표 <span class="muted small">{{ g.company.name }}</span></h1>
 
 <form method="post" action="{{ url_for('admin.event_limit_update') }}" class="card form">
   {{ csrf() }}
-  <h2>연간 경조사 총 지원가능 금액</h2>
+  <h2>{{ g.company.name }} 연간 경조사 총 지원가능 금액</h2>
   <p class="muted small">직원 1인당 한 해(경조사 발생일 기준) 받을 수 있는 경조사 지원금의 합계입니다.
      지원받은 금액과 심사 중 금액을 뺀 나머지만 신청할 수 있고, 넘으면 "지원 범위를 초과하여 지원할 수 없습니다"로 안내됩니다.</p>
   <div class="filters">
-    <input type="number" name="limit" value="{{ event_limit }}" min="1" step="1" required> P
+    <input type="number" name="limit" value="{{ event_limit }}" min="1" step="1" required> 원
     <button class="btn primary">저장</button>
   </div>
 </form>
@@ -18,7 +18,7 @@
 <p class="muted small">금액을 바꿔도 이미 접수된 신청 금액은 바뀌지 않습니다. 쓰지 않는 기준은 삭제 대신 '중지'로 바꾸세요.</p>
 <section class="card">
   <table>
-    <thead><tr><th>구분</th><th>대상</th><th>지급 포인트</th><th>필수 증빙</th><th>사용</th><th></th></tr></thead>
+    <thead><tr><th>구분</th><th>대상</th><th>지원 금액(원)</th><th>필수 증빙</th><th>사용</th><th></th></tr></thead>
     <tbody>
     {% for p in rows %}
       <tr class="{{ '' if p.is_active else 'inactive' }}">
@@ -47,7 +47,7 @@
   <div class="grid2">
     <label>구분<input name="category" placeholder="예: 결혼" required></label>
     <label>대상<input name="target" placeholder="예: 형제자매" required></label>
-    <label>지급 포인트<input type="number" name="amount" min="1" step="1" required></label>
+    <label>지원 금액(원)<input type="number" name="amount" min="1" step="1" required></label>
     <label>필수 증빙<input name="required_docs" placeholder="예: 청첩장, 가족관계증명서"></label>
   </div>
   <button class="btn primary">추가</button>

@@ -79,9 +79,9 @@ def create_app(overrides=None):
         unread = db.execute("SELECT COUNT(*) FROM notification WHERE user_id=? AND is_read=0",
                             (user["id"],)).fetchone()[0]
         pending = 0
-        if user["role"] == "ADMIN":
-            pending = db.execute(
-                "SELECT COUNT(*) FROM application WHERE status IN ('SUBMITTED','REVIEWING')").fetchone()[0]
+        company = getattr(g, "company", None)       # 관리자 화면에서 고른 회사
+        if user["role"] == "ADMIN" and company is not None:
+            pending = g.company_pending.get(company["id"], 0)
         return {"unread_count": unread, "pending_count": pending}
 
     def handle_error(err):

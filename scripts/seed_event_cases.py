@@ -15,7 +15,7 @@
     ... --reset   # 예시 사례를 지우고 다시 넣기
     ... --remove  # 예시 사례만 지우기
 
-예시 임직원 사번은 모두 'S26'으로 시작합니다. 비밀번호는 무작위 값이라 로그인할 수 없고,
+예시 임직원 사번은 이트너스 'S26', 삼트너스 'S27'로 시작합니다. (삼트너스 회사가 없으면 만듭니다) 비밀번호는 무작위 값이라 로그인할 수 없고,
 직원 화면을 보고 싶으면 관리자 화면에서 비밀번호를 초기화하면 됩니다.
 """
 import argparse
@@ -30,7 +30,14 @@ sys.path.insert(0, str(ROOT))
 
 from werkzeug.security import generate_password_hash  # noqa: E402
 
-PREFIX = "S26"
+PREFIXES = ("S26", "S27")          # S26xx: 이트너스, S27xx: 삼트너스
+COMPANY_OF_PREFIX = {"S26": "이트너스", "S27": "삼트너스"}
+COMPANY_LIMITS = {"삼트너스": 800_000}  # 회사마다 연간 한도가 다를 수 있음을 보여주는 예시
+
+
+def company_of(emp_no):
+    return COMPANY_OF_PREFIX[emp_no[:3]]
+
 
 EMPLOYEES = [
     # 사번, 이름, 부서, 직급, 입사일
@@ -49,6 +56,13 @@ EMPLOYEES = [
     ("S2613", "배준호", "영업팀", "과장", "2016-02-15"),
     ("S2614", "노경수", "인사팀", "부장", "2008-03-03"),
     ("S2615", "장서윤", "영업팀", "대리", "2021-07-05"),
+    # 삼트너스
+    ("S2701", "유하준", "개발팀", "대리", "2020-03-16"),
+    ("S2702", "남지우", "인사팀", "과장", "2017-08-01"),
+    ("S2703", "권서준", "영업팀", "부장", "2010-02-01"),
+    ("S2704", "송예은", "경영지원팀", "사원", "2025-03-04"),
+    ("S2705", "황민재", "개발팀", "사원", "2023-09-11"),
+    ("S2706", "조아린", "영업팀", "대리", "2021-05-24"),
 ]
 
 RRN_RETURN = ("증빙서류에 주민등록번호 뒷자리가 가려지지 않은 채 노출되어 있습니다. "
@@ -273,11 +287,66 @@ CASES = [
         ],
         "point": "3·4단계 · 부고장 누락 — 반송(보완요청)",
     },
+    # ------------------------------------------------ 삼트너스 (연간 한도 800,000원)
+    {
+        "emp": "S2701", "policy": ("결혼", "본인"), "event_date": "2026-11-21",
+        "status": "SUBMITTED", "submitted_at": "2026-12-02 09:31:15",
+        "reason": "본인 결혼(2026-11-21). 청첩장 첨부합니다.",
+        "docs": [("청첩장.pdf", ["[SAMPLE] Wedding Invitation", "Groom: YOO HAJUN / Bride: KIM NARA",
+                                "Date: 2026-11-21 (Sat) 13:00"])],
+        "point": "4단계 · 서류 완비 — 승인 가능 (한도 800,000원 중 200,000원 사용)",
+    },
+    {
+        "emp": "S2702", "policy": ("출산", "본인·배우자"), "event_date": "2026-11-30",
+        "status": "REVIEWING", "submitted_at": "2026-12-03 14:20:44",
+        "reason": "배우자 출산(첫째).",
+        "docs": [("출생증명서.pdf", ["[SAMPLE] Birth Certificate", "Child: NAM SEOA",
+                                 "Date of birth: 2026-11-30", "Father: NAM JIWOO"])],
+        "point": "3단계 · 출생증명서 확인 중",
+    },
+    {
+        "emp": "S2703", "policy": ("조의", "부모·배우자"), "event_date": "2026-11-25",
+        "status": "SUBMITTED", "submitted_at": "2026-12-01 08:48:02",
+        "reason": "부친상(2026-11-25). 부고장, 가족관계증명서 첨부.",
+        "docs": [("부고장.pdf", ["[SAMPLE] Obituary Notice", "Deceased: KWON YONGSU",
+                               "Date of death: 2026-11-25", "Chief mourner: KWON SEOJUN (son)"]),
+                 ("가족관계증명서.pdf", ["[SAMPLE] Family Relation Certificate",
+                                     "Principal: KWON SEOJUN", "Father: KWON YONGSU"])],
+        "point": "2단계 · 올해 300,000원 사용, 잔여 500,000원 = 신청액 — 한도 딱 맞음",
+    },
+    {
+        "emp": "S2704", "policy": ("조의", "조부모·형제자매"), "event_date": "2026-12-03",
+        "status": "SUPPLEMENT", "submitted_at": "2026-12-05 17:05:30", "reviewed_at": "2026-12-07 11:02:10",
+        "reason": "조모상(2026-12-03).",
+        "reject_reason": missing_docs_reason(["부고장"], "부고장, 가족관계증명서"),
+        "docs": [("가족관계증명서.pdf", ["[SAMPLE] Family Relation Certificate",
+                                     "Principal: SONG YEEUN", "Father: SONG DAEHO"])],
+        "point": "3·4단계 · 부고장 누락 — 반송(보완요청)",
+    },
+    {
+        "emp": "S2705", "policy": ("회갑·칠순", "부모"), "event_date": "2026-11-14",
+        "status": "APPROVED", "submitted_at": "2026-11-17 10:12:00", "reviewed_at": "2026-11-18 16:30:00",
+        "reason": "부친 회갑(2026-11-14).",
+        "docs": [("가족관계증명서.pdf", ["[SAMPLE] Family Relation Certificate",
+                                     "Principal: HWANG MINJAE", "Father: HWANG SEOKJIN (born 1966-11-14)"])],
+        "point": "4단계 · 승인·지급 완료",
+    },
+    {
+        "emp": "S2706", "policy": ("결혼", "본인"), "event_date": "2026-10-17",
+        "status": "SUPPLEMENT", "submitted_at": "2026-10-22 13:44:19", "reviewed_at": "2026-10-23 09:15:42",
+        "reason": "본인 결혼.",
+        "reject_reason": RRN_RETURN,
+        "docs": [("혼인관계증명서.pdf", ["[SAMPLE] Marriage Certificate",
+                                     "Name: JO ARIN   RRN: 960214-2000000",
+                                     "Spouse: PARK TAEYANG   RRN: 950630-1000000",
+                                     "* RRN back digits NOT masked"])],
+        "point": "3·4단계 · 주민번호 뒷자리 미마스킹 — 반송(보완요청)",
+    },
 ]
 
 # ---------------------------------------------------------------- 올해 이미 지원받은 이력
 # 관리자 상세 화면의 '지원받은 금액'·'남은 금액'이 사람마다 다르게 보이도록,
-# 예시 임직원 상당수에 올해 승인·지급된 경조사 이력을 넣습니다. (연간 한도 1,000,000P)
+# 예시 임직원 상당수에 올해 승인·지급된 경조사 이력을 넣습니다. (연간 한도 이트너스 1,000,000원, 삼트너스 800,000원)
 _HIST_DOCS = {
     "결혼": [("청첩장.pdf", "Wedding Invitation"), ("가족관계증명서.pdf", "Family Relation Certificate")],
     "출산": [("출생증명서.pdf", "Birth Certificate")],
@@ -302,6 +371,10 @@ PAST_PAYOUTS = [
     ("S2613", ("회갑·칠순", "부모"), "2026-03-07", "모친 칠순."),               # 200,000 / 조의 200,000(반송)
     ("S2614", ("결혼", "자녀"), "2026-05-09", "장남 결혼."),                    # 300,000 / 결혼 300,000(반송)
     ("S2615", ("결혼", "본인"), "2026-03-28", "본인 결혼."),                    # 500,000 / 조의 200,000(반송)
+    # 삼트너스 (한도 800,000)
+    ("S2701", ("조의", "조부모·형제자매"), "2026-03-02", "외조부상."),         # 200,000 / 결혼 500,000
+    ("S2702", ("회갑·칠순", "부모"), "2026-06-13", "모친 회갑."),               # 200,000 / 출산 300,000
+    ("S2703", ("결혼", "자녀"), "2026-04-18", "장녀 결혼."),                    # 300,000 / 조의 500,000
 ]
 
 
@@ -356,7 +429,9 @@ def sample_pdf(lines):
 
 # ---------------------------------------------------------------- 넣기 / 지우기
 def remove(db, storage):
-    users = db.execute("SELECT id FROM user WHERE emp_no LIKE ?", (PREFIX + "%",)).fetchall()
+    emp_nos = [e[0] for e in EMPLOYEES]
+    users = db.execute(f"SELECT id FROM user WHERE emp_no IN ({','.join('?' * len(emp_nos))})",
+                       emp_nos).fetchall()
     ids = [u["id"] for u in users]
     if not ids:
         return 0
@@ -400,21 +475,37 @@ def seed(db, storage):
     admin = db.execute("SELECT id FROM user WHERE role='ADMIN' AND is_active=1 ORDER BY id LIMIT 1").fetchone()
     admin_id = admin["id"] if admin else None
 
-    user_ids, added = {}, 0
+    from welfare.db import seed_company
+
+    # 회사: 없으면 기본 부서·경조사 기준과 함께 만든다
+    company_ids = {}
+    for cname in dict.fromkeys(COMPANY_OF_PREFIX.values()):
+        row = db.execute("SELECT id FROM company WHERE name=?", (cname,)).fetchone()
+        company_ids[cname] = row["id"] if row else seed_company(db, cname)
+        if not row:
+            print(f"  회사 '{cname}'을(를) 만들었습니다.")
+        if cname in COMPANY_LIMITS and not S.get_setting(db, S.limit_key(company_ids[cname])):
+            S.set_setting(db, S.limit_key(company_ids[cname]), COMPANY_LIMITS[cname])
+
+    user_ids, user_company, added = {}, {}, 0
     for emp_no, name, dept, pos, hire in EMPLOYEES:
+        cid = company_ids[company_of(emp_no)]
+        user_company[emp_no] = cid
         u = db.execute("SELECT id FROM user WHERE emp_no=?", (emp_no,)).fetchone()
         if u:
             user_ids[emp_no] = u["id"]
             continue
-        d = db.execute("SELECT id FROM department WHERE name=?", (dept,)).fetchone()
-        dept_id = d["id"] if d else db.execute("INSERT INTO department (name) VALUES (?)", (dept,)).lastrowid
+        d = db.execute("SELECT id FROM department WHERE company_id=? AND name=?", (cid, dept)).fetchone()
+        dept_id = d["id"] if d else db.execute(
+            "INSERT INTO department (company_id, name) VALUES (?,?)", (cid, dept)).lastrowid
         user_ids[emp_no] = db.execute(
             """INSERT INTO user (emp_no, name, department_id, position, hire_date, role,
-                                 password_hash, must_change_pw) VALUES (?,?,?,?,?, 'EMPLOYEE', ?, 1)""",
-            (emp_no, name, dept_id, pos, hire, generate_password_hash(secrets.token_urlsafe(24)))).lastrowid
+                                 password_hash, must_change_pw, company_id) VALUES (?,?,?,?,?, 'EMPLOYEE', ?, 1, ?)""",
+            (emp_no, name, dept_id, pos, hire, generate_password_hash(secrets.token_urlsafe(24)), cid)).lastrowid
 
     for c in CASES:
-        pol = db.execute("SELECT id, amount FROM event_policy WHERE category=? AND target=?", c["policy"]).fetchone()
+        pol = db.execute("SELECT id, amount FROM event_policy WHERE company_id=? AND category=? AND target=?",
+                         (user_company[c["emp"]], *c["policy"])).fetchone()
         if pol is None:
             raise SystemExit(f"경조사 규정이 없습니다: {c['policy']}")
         uid = user_ids[c["emp"]]

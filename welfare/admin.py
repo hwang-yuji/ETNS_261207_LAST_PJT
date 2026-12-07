@@ -4,12 +4,12 @@ import re
 from datetime import date
 
 from flask import (Blueprint, Response, abort, current_app, flash, g, redirect, render_template,
-                   request, url_for)
+                   request, session, url_for)
 from werkzeug.security import generate_password_hash
 
 from . import services as S
-from .db import get_db, now_str
-from .security import admin_guard, audit
+from .db import get_db, now_str, seed_company
+from .security import admin_guard, audit, safe_next
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
 bp.before_request(admin_guard)
@@ -18,31 +18,120 @@ EMP_NO_RE = re.compile(r"^[A-Za-z0-9_-]{2,20}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
+# ================================================================ 회사 탭
+@bp.before_request
+def load_company():
+    """관리자 화면은 상단 탭에서 고른 회사 기준으로 보여준다."""
+    if g.user is None or g.user["role"] != "ADMIN":
+        return
+    db = get_db()
+    g.companies = S.companies(db)
+    by_id = {c["id"]: c for c in g.companies}
+    cid = session.get("company_id")
+    if cid not in by_id:
+        cid = g.companies[0]["id"] if g.companies else None
+        session["company_id"] = cid
+    g.company = by_id.get(cid)
+    g.company_pending = {
+        r["company_id"]: r["cnt"] for r in db.execute(
+            """SELECT u.company_id, COUNT(*) AS cnt FROM application a JOIN user u ON u.id=a.user_id
+               WHERE a.status IN ('SUBMITTED','REVIEWING') GROUP BY u.company_id""").fetchall()}
+
+
+def _cid():
+    return g.company["id"]
+
+
+def _use_company(cid):
+    """다른 회사 직원의 화면을 열면 상단 탭도 그 회사로 맞춘다."""
+    if cid and cid != session.get("company_id") and any(c["id"] == cid for c in g.companies):
+        session["company_id"] = cid
+        g.company = next(c for c in g.companies if c["id"] == cid)
+
+
+@bp.get("/company/<int:cid>")
+def switch_company(cid):
+    if not any(c["id"] == cid for c in g.companies):
+        abort(404)
+    session["company_id"] = cid
+    nxt = safe_next(request.args.get("next"))
+    # 상세·수정 화면(번호가 들어간 주소)은 회사가 바뀌면 의미가 없으니 목록으로
+    if not nxt or not nxt.startswith("/admin") or re.search(r"/\d+", nxt):
+        nxt = url_for("admin.dashboard")
+    return redirect(nxt)
+
+
+@bp.route("/companies", methods=["GET", "POST"])
+def companies():
+    db = get_db()
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()[:50]
+        if not name:
+            flash("회사명을 입력해 주세요.", "error")
+        elif db.execute("SELECT 1 FROM company WHERE name=?", (name,)).fetchone():
+            flash("이미 있는 회사명입니다.", "error")
+        else:
+            cid = seed_company(db, name)
+            audit("COMPANY_CREATE", name, commit=False)
+            db.commit()
+            session["company_id"] = cid
+            flash(f"{name}을(를) 추가했습니다. 기본 부서와 경조사 기준이 함께 만들어졌습니다.", "success")
+        return redirect(url_for("admin.companies"))
+    rows = db.execute(
+        """SELECT c.*,
+                  (SELECT COUNT(*) FROM user u WHERE u.company_id=c.id AND u.role='EMPLOYEE' AND u.is_active=1)
+                    AS employees,
+                  (SELECT COUNT(*) FROM application a JOIN user u ON u.id=a.user_id
+                    WHERE u.company_id=c.id AND a.status IN ('SUBMITTED','REVIEWING')) AS pending
+           FROM company c ORDER BY c.id""").fetchall()
+    return render_template("admin/companies.html", rows=rows)
+
+
+@bp.post("/companies/<int:cid>/update")
+def company_update(cid):
+    db = get_db()
+    name = request.form.get("name", "").strip()[:50]
+    old = db.execute("SELECT name FROM company WHERE id=?", (cid,)).fetchone()
+    if old is None:
+        abort(404)
+    if not name:
+        flash("회사명을 입력해 주세요.", "error")
+    elif db.execute("SELECT 1 FROM company WHERE name=? AND id!=?", (name, cid)).fetchone():
+        flash("이미 있는 회사명입니다.", "error")
+    else:
+        db.execute("UPDATE company SET name=? WHERE id=?", (name, cid))
+        audit("COMPANY_UPDATE", old["name"], f"{old['name']} → {name}")
+        flash("회사명을 바꿨습니다.", "success")
+    return redirect(url_for("admin.companies"))
+
+
 # ================================================================ 대시보드
 @bp.route("/")
 def dashboard():
     db = get_db()
+    cid = _cid()
     month = date.today().strftime("%Y-%m")
     stats = db.execute(
         """SELECT
-             (SELECT COUNT(*) FROM application WHERE status IN ('SUBMITTED','REVIEWING')) AS pending,
-             (SELECT COUNT(*) FROM application WHERE status='SUPPLEMENT') AS supplement,
-             (SELECT COUNT(*) FROM user WHERE is_active=1 AND role='EMPLOYEE') AS employees,
-             (SELECT COALESCE(SUM(amount),0) FROM point_ledger
-                WHERE tx_type='EVENT_PAY' AND substr(created_at,1,7)=?) AS event_pay,
-             (SELECT COALESCE(-SUM(amount),0) FROM point_ledger
-                WHERE tx_type='WELFARE_USE' AND substr(created_at,1,7)=?) AS welfare_use""",
-        (month, month)).fetchone()
-    pending = db.execute(S.APP_SELECT + " WHERE a.status IN ('SUBMITTED','REVIEWING')"
-                                        " ORDER BY a.submitted_at LIMIT 8").fetchall()
-    locked = db.execute("SELECT * FROM user WHERE locked_until > ? ORDER BY locked_until",
-                        (now_str(),)).fetchall()
-    return render_template("admin/dashboard.html", stats=stats, pending=pending, locked=locked)
+             (SELECT COUNT(*) FROM application a JOIN user u ON u.id=a.user_id
+                WHERE u.company_id=? AND a.status IN ('SUBMITTED','REVIEWING')) AS pending,
+             (SELECT COUNT(*) FROM application a JOIN user u ON u.id=a.user_id
+                WHERE u.company_id=? AND a.status='SUPPLEMENT') AS supplement,
+             (SELECT COUNT(*) FROM user WHERE company_id=? AND is_active=1 AND role='EMPLOYEE') AS employees,
+             (SELECT COALESCE(SUM(l.amount),0) FROM point_ledger l JOIN user u ON u.id=l.user_id
+                WHERE u.company_id=? AND l.tx_type='EVENT_PAY' AND substr(l.created_at,1,7)=?) AS event_pay""",
+        (cid, cid, cid, cid, month)).fetchone()
+    pending = db.execute(S.APP_SELECT + " WHERE u.company_id=? AND a.status IN ('SUBMITTED','REVIEWING')"
+                                        " ORDER BY a.submitted_at LIMIT 8", (cid,)).fetchall()
+    locked = db.execute("SELECT * FROM user WHERE company_id=? AND locked_until > ? ORDER BY locked_until",
+                        (cid, now_str())).fetchall()
+    return render_template("admin/dashboard.html", stats=stats, pending=pending, locked=locked,
+                           event_limit=S.event_limit(db, cid))
 
 
 # ================================================================ 조직원
 def _departments():
-    return get_db().execute("SELECT * FROM department ORDER BY name").fetchall()
+    return get_db().execute("SELECT * FROM department WHERE company_id=? ORDER BY name", (_cid(),)).fetchall()
 
 
 def _other_active_admins(db, user_id):
@@ -50,7 +139,7 @@ def _other_active_admins(db, user_id):
                       (user_id,)).fetchone()[0]
 
 
-def _read_user_form(is_new):
+def _read_user_form(is_new, company_id):
     f = request.form
     data = {
         "emp_no": f.get("emp_no", "").strip(),
@@ -74,7 +163,7 @@ def _read_user_form(is_new):
     if data["role"] not in S.ROLE_LABELS:
         errors.append("역할을 선택해 주세요.")
     if data["department_id"] and not get_db().execute(
-            "SELECT 1 FROM department WHERE id=?", (data["department_id"],)).fetchone():
+            "SELECT 1 FROM department WHERE id=? AND company_id=?", (data["department_id"], company_id)).fetchone():
         errors.append("부서를 다시 선택해 주세요.")
     if data["hire_date"] and S.parse_date(data["hire_date"]) is None:
         errors.append("입사일 형식이 올바르지 않습니다.")
@@ -89,8 +178,8 @@ def users():
     dept = S.parse_int(request.args.get("dept"))
     state = request.args.get("state", "active")
     sql = """SELECT u.*, d.name AS dept_name FROM user u
-             LEFT JOIN department d ON d.id=u.department_id WHERE 1=1"""
-    params = []
+             LEFT JOIN department d ON d.id=u.department_id WHERE u.company_id=?"""
+    params = [_cid()]
     if q:
         sql += " AND (u.name LIKE ? OR u.emp_no LIKE ?)"
         params += [f"%{q}%", f"%{q}%"]
@@ -110,7 +199,7 @@ def users():
 @bp.route("/users/new", methods=["GET", "POST"])
 def user_new():
     if request.method == "POST":
-        data, errors = _read_user_form(is_new=True)
+        data, errors = _read_user_form(is_new=True, company_id=_cid())
         if errors:
             for e in errors:
                 flash(e, "error")
@@ -119,13 +208,14 @@ def user_new():
         db = get_db()
         db.execute(
             """INSERT INTO user (emp_no, name, department_id, position, email, phone, hire_date, role,
-                                 password_hash, must_change_pw, is_active) VALUES (?,?,?,?,?,?,?,?,?,1,1)""",
+                                 password_hash, must_change_pw, is_active, company_id)
+               VALUES (?,?,?,?,?,?,?,?,?,1,1,?)""",
             (data["emp_no"], data["name"], data["department_id"], data["position"], data["email"],
              data["phone"], data["hire_date"], data["role"],
-             generate_password_hash(current_app.config["INITIAL_PASSWORD"])))
-        audit("USER_CREATE", data["emp_no"], f"{data['name']} / {data['role']}")
-        flash(f"{data['name']}님을 등록했습니다. 초기 비밀번호는 {current_app.config['INITIAL_PASSWORD']}이며 "
-              "첫 로그인 때 변경해야 합니다.", "success")
+             generate_password_hash(current_app.config["INITIAL_PASSWORD"]), _cid()))
+        audit("USER_CREATE", data["emp_no"], f"{g.company['name']} / {data['name']} / {data['role']}")
+        flash(f"{data['name']}님을 {g.company['name']}에 등록했습니다. 초기 비밀번호는 "
+              f"{current_app.config['INITIAL_PASSWORD']}이며 첫 로그인 때 변경해야 합니다.", "success")
         return redirect(url_for("admin.users"))
     return render_template("admin/user_form.html", u={"role": "EMPLOYEE", "is_active": 1}, is_new=True,
                            departments=_departments())
@@ -141,8 +231,9 @@ def _get_user(user_id):
 @bp.route("/users/<int:user_id>/edit", methods=["GET", "POST"])
 def user_edit(user_id):
     u = _get_user(user_id)
+    _use_company(u["company_id"])
     if request.method == "POST":
-        data, errors = _read_user_form(is_new=False)
+        data, errors = _read_user_form(is_new=False, company_id=u["company_id"])
         data["emp_no"] = u["emp_no"]          # 사번은 바꿀 수 없다
         losing_admin = u["role"] == "ADMIN" and u["is_active"] and (
             data["role"] != "ADMIN" or not data["is_active"])
@@ -224,6 +315,7 @@ def users_import():
         return redirect(url_for("admin.users"))
 
     db = get_db()
+    cid = _cid()
     reader = csv.DictReader(io.StringIO(text))
     missing = [h for h in ("사번", "이름") if h not in (reader.fieldnames or [])]
     if missing:
@@ -255,52 +347,64 @@ def users_import():
             continue
         dept_id = None
         if row.get("부서"):
-            d = db.execute("SELECT id FROM department WHERE name=?", (row["부서"],)).fetchone()
+            d = db.execute("SELECT id FROM department WHERE company_id=? AND name=?",
+                           (cid, row["부서"])).fetchone()
             dept_id = d["id"] if d else db.execute(
-                "INSERT INTO department (name) VALUES (?)", (row["부서"],)).lastrowid
+                "INSERT INTO department (company_id, name) VALUES (?,?)", (cid, row["부서"])).lastrowid
         db.execute(
             """INSERT INTO user (emp_no, name, department_id, position, email, phone, hire_date, role,
-                                 password_hash, must_change_pw) VALUES (?,?,?,?,?,?,?,?,?,1)""",
+                                 password_hash, must_change_pw, company_id) VALUES (?,?,?,?,?,?,?,?,?,1,?)""",
             (emp_no, name, dept_id, row.get("직급") or None, row.get("이메일") or None,
-             row.get("연락처") or None, row.get("입사일") or None, role, pw_hash))
+             row.get("연락처") or None, row.get("입사일") or None, role, pw_hash, cid))
         seen.add(emp_no)
         created += 1
-    audit("USER_IMPORT", f.filename, f"등록 {created}건, 오류 {len(row_errors)}건")
-    flash(f"{created}명을 등록했습니다. (초기 비밀번호 {current_app.config['INITIAL_PASSWORD']})", "success")
+    audit("USER_IMPORT", f.filename, f"{g.company['name']} 등록 {created}건, 오류 {len(row_errors)}건")
+    flash(f"{g.company['name']}에 {created}명을 등록했습니다. "
+          f"(초기 비밀번호 {current_app.config['INITIAL_PASSWORD']})", "success")
     for e in row_errors[:50]:
         flash(e, "error")
     return redirect(url_for("admin.users"))
 
 
 # ================================================================ 부서
+def _get_dept(dept_id):
+    d = get_db().execute("SELECT * FROM department WHERE id=? AND company_id=?", (dept_id, _cid())).fetchone()
+    if d is None:
+        abort(404)
+    return d
+
+
 @bp.route("/departments", methods=["GET", "POST"])
 def departments():
     db = get_db()
+    cid = _cid()
     if request.method == "POST":
         name = request.form.get("name", "").strip()
         if not name:
             flash("부서명을 입력해 주세요.", "error")
-        elif db.execute("SELECT 1 FROM department WHERE name=?", (name,)).fetchone():
+        elif db.execute("SELECT 1 FROM department WHERE company_id=? AND name=?", (cid, name)).fetchone():
             flash("이미 있는 부서명입니다.", "error")
         else:
-            db.execute("INSERT INTO department (name) VALUES (?)", (name,))
-            audit("DEPT_CREATE", name)
+            db.execute("INSERT INTO department (company_id, name) VALUES (?,?)", (cid, name))
+            audit("DEPT_CREATE", f"{g.company['name']}/{name}")
             flash("부서를 추가했습니다.", "success")
         return redirect(url_for("admin.departments"))
     rows = db.execute(
         """SELECT d.*, (SELECT COUNT(*) FROM user u WHERE u.department_id=d.id AND u.is_active=1) AS members,
                   (SELECT COUNT(*) FROM user u WHERE u.department_id=d.id) AS all_members
-           FROM department d ORDER BY d.name""").fetchall()
+           FROM department d WHERE d.company_id=? ORDER BY d.name""", (cid,)).fetchall()
     return render_template("admin/departments.html", rows=rows)
 
 
 @bp.post("/departments/<int:dept_id>/update")
 def department_update(dept_id):
+    _get_dept(dept_id)
     db = get_db()
     name = request.form.get("name", "").strip()
     if not name:
         flash("부서명을 입력해 주세요.", "error")
-    elif db.execute("SELECT 1 FROM department WHERE name=? AND id!=?", (name, dept_id)).fetchone():
+    elif db.execute("SELECT 1 FROM department WHERE company_id=? AND name=? AND id!=?",
+                    (_cid(), name, dept_id)).fetchone():
         flash("이미 있는 부서명입니다.", "error")
     else:
         db.execute("UPDATE department SET name=? WHERE id=?", (name, dept_id))
@@ -311,13 +415,13 @@ def department_update(dept_id):
 
 @bp.post("/departments/<int:dept_id>/delete")
 def department_delete(dept_id):
+    d = _get_dept(dept_id)
     db = get_db()
     if db.execute("SELECT 1 FROM user WHERE department_id=?", (dept_id,)).fetchone():
         flash("소속 직원(퇴사자 포함)이 있는 부서는 삭제할 수 없습니다.", "error")
     else:
-        d = db.execute("SELECT name FROM department WHERE id=?", (dept_id,)).fetchone()
         db.execute("DELETE FROM department WHERE id=?", (dept_id,))
-        audit("DEPT_DELETE", d["name"] if d else str(dept_id))
+        audit("DEPT_DELETE", f"{g.company['name']}/{d['name']}")
         flash("부서를 삭제했습니다.", "success")
     return redirect(url_for("admin.departments"))
 
@@ -326,20 +430,16 @@ def department_delete(dept_id):
 @bp.route("/applications")
 def applications():
     status = request.args.get("status", "pending")
-    app_type = request.args.get("type", "")
     dept = S.parse_int(request.args.get("dept"))
     date_from = request.args.get("from", "")
     date_to = request.args.get("to", "")
-    sql = S.APP_SELECT + " WHERE a.status != 'DRAFT'"
-    params = []
+    sql = S.APP_SELECT + " WHERE a.status != 'DRAFT' AND a.app_type='EVENT' AND u.company_id=?"
+    params = [_cid()]
     if status == "pending":
         sql += " AND a.status IN ('SUBMITTED','REVIEWING')"
     elif status in S.STATUS_LABELS:
         sql += " AND a.status=?"
         params.append(status)
-    if app_type in S.TYPE_LABELS:
-        sql += " AND a.app_type=?"
-        params.append(app_type)
     if dept:
         sql += " AND u.department_id=?"
         params.append(dept)
@@ -352,7 +452,7 @@ def applications():
     sql += " ORDER BY a.submitted_at ASC, a.id ASC"
     rows, pager = S.paginate(get_db(), sql, params)
     return render_template("admin/applications.html", rows=rows, pager=pager, status=status,
-                           app_type=app_type, dept=dept, date_from=date_from, date_to=date_to,
+                           dept=dept, date_from=date_from, date_to=date_to,
                            departments=_departments())
 
 
@@ -371,6 +471,7 @@ def _get_app(app_id):
 @bp.route("/applications/<int:app_id>")
 def application_detail(app_id):
     row = _get_app(app_id)
+    _use_company(row["company_id"])
     db = get_db()
     attachments = db.execute("SELECT * FROM attachment WHERE application_id=? ORDER BY id",
                              (app_id,)).fetchall()
@@ -383,12 +484,11 @@ def application_detail(app_id):
     if row["app_type"] == "EVENT":
         usage = _event_usage_for(db, row)
         exceeds = usage["approved"] + row["amount"] > usage["limit"]
-    else:
+    else:   # 복지포인트를 없애기 전에 들어온 신청
         usage = S.welfare_usage(db, row["user_id"], exclude_app_id=row["id"])
         exceeds = row["amount"] > usage["limit"]
     return render_template("admin/application_detail.html", app=row, attachments=attachments,
-                           history=history, balance=S.balance(db, row["user_id"]),
-                           usage=usage, exceeds=exceeds,
+                           history=history, usage=usage, exceeds=exceeds,
                            decidable=row["status"] in S.DECIDABLE_STATUSES)
 
 
@@ -422,37 +522,31 @@ def application_decide(app_id):
     if action in ("reject", "supplement") and not reason:
         flash("반려·보완요청은 사유를 꼭 입력해야 합니다.", "error")
         return back
+    if action == "approve" and row["app_type"] != "EVENT":
+        flash("복지포인트 신청은 더 이상 승인할 수 없습니다. 반려해 주세요.", "error")
+        return back
 
     link = url_for("employee.application_detail", app_id=app_id)
     title = S.app_title(row)
     now = now_str()
     try:
         if action == "approve":
-            if row["app_type"] == "WELFARE" and S.balance(db, row["user_id"]) < row["amount"]:
-                flash(f"{S.OVER_LIMIT} 신청자의 포인트 잔액({S.balance(db, row['user_id']):,}P)이 "
-                      f"신청 금액({row['amount']:,}P)보다 적어 승인할 수 없습니다.", "error")
+            usage = _event_usage_for(db, row)
+            if usage["approved"] + row["amount"] > usage["limit"]:
+                flash(f"{S.OVER_LIMIT} {usage['year']}년 총 지원가능 금액 {usage['limit']:,}원 중 "
+                      f"이미 {usage['approved']:,}원을 지원받아 {row['amount']:,}원을 승인하면 한도를 넘습니다. "
+                      "반려하거나 한도를 조정해 주세요.", "error")
                 return back
-            if row["app_type"] == "EVENT":
-                usage = _event_usage_for(db, row)
-                if usage["approved"] + row["amount"] > usage["limit"]:
-                    flash(f"{S.OVER_LIMIT} {usage['year']}년 총 지원가능 금액 {usage['limit']:,}P 중 "
-                          f"이미 {usage['approved']:,}P를 지원받아 {row['amount']:,}P를 승인하면 한도를 넘습니다. "
-                          "반려하거나 한도를 조정해 주세요.", "error")
-                    return back
             cur = db.execute(
                 """UPDATE application SET status='APPROVED', reviewer_id=?, reviewed_at=?, reject_reason=NULL
                    WHERE id=? AND status IN ('SUBMITTED','REVIEWING')""", (g.user["id"], now, app_id))
             if cur.rowcount != 1:
                 raise RuntimeError("status changed")
-            if row["app_type"] == "EVENT":
-                S.add_ledger(db, row["user_id"], row["amount"], "EVENT_PAY", app_id, title, g.user["id"])
-                msg = f"[승인] {title} 신청이 승인되어 {row['amount']:,}P가 지급되었습니다."
-            else:
-                S.add_ledger(db, row["user_id"], -row["amount"], "WELFARE_USE", app_id, title, g.user["id"])
-                msg = f"[승인] {title} 신청이 승인되어 {row['amount']:,}P가 차감되었습니다."
-            S.notify(db, row["user_id"], msg, link)
-            audit("APP_APPROVE", f"application:{app_id}", f"{row['emp_no']} {row['amount']:,}P", commit=False)
-            flash("승인했습니다. 포인트 원장에 반영되었습니다.", "success")
+            S.add_ledger(db, row["user_id"], row["amount"], "EVENT_PAY", app_id, title, g.user["id"])
+            S.notify(db, row["user_id"],
+                     f"[승인] {title} 신청이 승인되어 {row['amount']:,}원이 지급됩니다.", link)
+            audit("APP_APPROVE", f"application:{app_id}", f"{row['emp_no']} {row['amount']:,}원", commit=False)
+            flash("승인했습니다. 지급 내역에 반영되었습니다.", "success")
         else:
             new_status = "REJECTED" if action == "reject" else "SUPPLEMENT"
             cur = db.execute(
@@ -473,135 +567,59 @@ def application_decide(app_id):
     return back
 
 
-# ================================================================ 포인트
-@bp.route("/points")
-def points():
-    db = get_db()
-    q = request.args.get("q", "").strip()
-    sql = """SELECT u.id, u.emp_no, u.name, d.name AS dept_name,
-                    COALESCE((SELECT SUM(amount) FROM point_ledger l WHERE l.user_id=u.id),0) AS balance
-             FROM user u LEFT JOIN department d ON d.id=u.department_id
-             WHERE u.role='EMPLOYEE' AND u.is_active=1"""
-    params = []
-    if q:
-        sql += " AND (u.name LIKE ? OR u.emp_no LIKE ?)"
-        params += [f"%{q}%", f"%{q}%"]
-    sql += " ORDER BY u.emp_no"
-    rows, pager = S.paginate(db, sql, params)
-    ledger = db.execute(
-        """SELECT l.*, u.emp_no, u.name, c.name AS creator FROM point_ledger l
-           JOIN user u ON u.id=l.user_id LEFT JOIN user c ON c.id=l.created_by
-           ORDER BY l.id DESC LIMIT 30""").fetchall()
-    return render_template("admin/points.html", rows=rows, pager=pager, q=q, ledger=ledger,
-                           departments=_departments(), year=date.today().year)
-
-
-@bp.post("/points/grant")
-def points_grant():
-    db = get_db()
-    amount = S.parse_int(request.form.get("amount"), 0)
-    dept = S.parse_int(request.form.get("department_id"))
-    year = str(date.today().year)
-    memo = request.form.get("memo", "").strip() or f"{year}년 연간 복지포인트"
-    if amount <= 0:
-        flash("지급 포인트를 1 이상 입력해 주세요.", "error")
-        return redirect(url_for("admin.points"))
-    sql = "SELECT id FROM user WHERE role='EMPLOYEE' AND is_active=1"
-    params = []
-    if dept:
-        sql += " AND department_id=?"
-        params.append(dept)
-    granted = skipped = 0
-    for u in db.execute(sql, params).fetchall():
-        already = db.execute(
-            "SELECT 1 FROM point_ledger WHERE user_id=? AND tx_type='ANNUAL_GRANT' AND substr(created_at,1,4)=?",
-            (u["id"], year)).fetchone()
-        if already:
-            skipped += 1
-            continue
-        S.add_ledger(db, u["id"], amount, "ANNUAL_GRANT", None, memo, g.user["id"])
-        S.notify(db, u["id"], f"{memo} {amount:,}P가 지급되었습니다.", url_for("employee.my_points"))
-        granted += 1
-    audit("POINT_GRANT", f"dept:{dept or '전체'}", f"{amount:,}P × {granted}명 (중복 제외 {skipped}명)")
-    flash(f"{granted}명에게 {amount:,}P를 지급했습니다."
-          + (f" 올해 이미 지급받은 {skipped}명은 제외했습니다." if skipped else ""), "success")
-    return redirect(url_for("admin.points"))
-
-
-@bp.post("/points/adjust")
-def points_adjust():
-    db = get_db()
-    emp_no = request.form.get("emp_no", "").strip()
-    amount = S.parse_int(request.form.get("amount"), 0)
-    memo = request.form.get("memo", "").strip()[:300]
-    u = db.execute("SELECT * FROM user WHERE emp_no=?", (emp_no,)).fetchone()
-    if u is None:
-        flash("사번을 찾을 수 없습니다.", "error")
-    elif amount == 0:
-        flash("조정 포인트를 입력해 주세요. (회수는 음수)", "error")
-    elif not memo:
-        flash("조정 사유를 입력해 주세요.", "error")
-    elif S.balance(db, u["id"]) + amount < 0:
-        flash(f"잔액({S.balance(db, u['id']):,}P)보다 많이 회수할 수 없습니다.", "error")
-    else:
-        S.add_ledger(db, u["id"], amount, "ADJUST", None, memo, g.user["id"])
-        S.notify(db, u["id"], f"포인트 {'지급' if amount > 0 else '회수'} {abs(amount):,}P: {memo}",
-                 url_for("employee.my_points"))
-        audit("POINT_ADJUST", emp_no, f"{amount:+,}P {memo}")
-        flash(f"{u['name']}님 포인트를 {amount:+,}P 조정했습니다.", "success")
-    return redirect(url_for("admin.points"))
-
-
 # ================================================================ 경조사 기준표
 @bp.route("/policies", methods=["GET", "POST"])
 def policies():
     db = get_db()
+    cid = _cid()
     if request.method == "POST":
         category = request.form.get("category", "").strip()
         target = request.form.get("target", "").strip()
         amount = S.parse_int(request.form.get("amount"), 0)
         docs = request.form.get("required_docs", "").strip()
         if not category or not target or amount <= 0:
-            flash("구분, 대상, 지급 포인트를 모두 입력해 주세요.", "error")
+            flash("구분, 대상, 지원 금액을 모두 입력해 주세요.", "error")
         else:
-            db.execute("INSERT INTO event_policy (category, target, amount, required_docs) VALUES (?,?,?,?)",
-                       (category, target, amount, docs))
-            audit("POLICY_CREATE", f"{category}/{target}", f"{amount:,}P")
+            db.execute("""INSERT INTO event_policy (company_id, category, target, amount, required_docs)
+                          VALUES (?,?,?,?,?)""", (cid, category, target, amount, docs))
+            audit("POLICY_CREATE", f"{g.company['name']}/{category}/{target}", f"{amount:,}원")
             flash("기준을 추가했습니다.", "success")
         return redirect(url_for("admin.policies"))
-    rows = db.execute("SELECT * FROM event_policy ORDER BY is_active DESC, category, id").fetchall()
-    return render_template("admin/policies.html", rows=rows, event_limit=S.event_limit(db))
+    rows = db.execute("SELECT * FROM event_policy WHERE company_id=? ORDER BY is_active DESC, category, id",
+                      (cid,)).fetchall()
+    return render_template("admin/policies.html", rows=rows, event_limit=S.event_limit(db, cid))
 
 
 @bp.post("/settings/event-limit")
 def event_limit_update():
     db = get_db()
+    cid = _cid()
     new = S.parse_int(request.form.get("limit"), 0)
     if new <= 0:
         flash("연간 총 지원가능 금액을 1 이상 입력해 주세요.", "error")
     else:
-        old = S.event_limit(db)
-        S.set_setting(db, "EVENT_ANNUAL_LIMIT", new)
-        audit("LIMIT_UPDATE", "EVENT_ANNUAL_LIMIT", f"{old:,}P → {new:,}P")
-        flash(f"직원 1인당 연간 경조사 총 지원가능 금액을 {new:,}P로 바꿨습니다.", "success")
+        old = S.event_limit(db, cid)
+        S.set_setting(db, S.limit_key(cid), new)
+        audit("LIMIT_UPDATE", f"{g.company['name']}/EVENT_ANNUAL_LIMIT", f"{old:,}원 → {new:,}원")
+        flash(f"{g.company['name']} 직원 1인당 연간 경조사 총 지원가능 금액을 {new:,}원으로 바꿨습니다.", "success")
     return redirect(url_for("admin.policies"))
 
 
 @bp.post("/policies/<int:policy_id>/update")
 def policy_update(policy_id):
     db = get_db()
-    p = db.execute("SELECT * FROM event_policy WHERE id=?", (policy_id,)).fetchone()
+    p = db.execute("SELECT * FROM event_policy WHERE id=? AND company_id=?", (policy_id, _cid())).fetchone()
     if p is None:
         abort(404)
     amount = S.parse_int(request.form.get("amount"), 0)
     if amount <= 0:
-        flash("지급 포인트를 1 이상 입력해 주세요.", "error")
+        flash("지원 금액을 1 이상 입력해 주세요.", "error")
         return redirect(url_for("admin.policies"))
     is_active = 1 if request.form.get("is_active") == "1" else 0
     db.execute("UPDATE event_policy SET amount=?, required_docs=?, is_active=? WHERE id=?",
                (amount, request.form.get("required_docs", "").strip(), is_active, policy_id))
-    audit("POLICY_UPDATE", f"{p['category']}/{p['target']}",
-          f"{p['amount']:,}P → {amount:,}P, {'사용' if is_active else '중지'}")
+    audit("POLICY_UPDATE", f"{g.company['name']}/{p['category']}/{p['target']}",
+          f"{p['amount']:,}원 → {amount:,}원, {'사용' if is_active else '중지'}")
     flash("기준을 저장했습니다. 이미 접수된 신청 금액은 바뀌지 않습니다.", "success")
     return redirect(url_for("admin.policies"))
 
@@ -615,29 +633,27 @@ def _year_arg():
 @bp.route("/reports")
 def reports():
     db = get_db()
+    cid = _cid()
     year = _year_arg()
     ys = str(year)
-    monthly = {m: {"ANNUAL_GRANT": 0, "EVENT_PAY": 0, "WELFARE_USE": 0, "ADJUST": 0} for m in range(1, 13)}
+    monthly = {m: {"cnt": 0, "total": 0} for m in range(1, 13)}
     for r in db.execute(
-            """SELECT CAST(substr(created_at,6,2) AS INTEGER) AS m, tx_type, SUM(amount) AS total
-               FROM point_ledger WHERE substr(created_at,1,4)=? GROUP BY m, tx_type""", (ys,)):
-        monthly[r["m"]][r["tx_type"]] = abs(r["total"]) if r["tx_type"] == "WELFARE_USE" else r["total"]
+            """SELECT CAST(substr(a.reviewed_at,6,2) AS INTEGER) AS m, COUNT(*) AS cnt, SUM(a.amount) AS total
+               FROM application a JOIN user u ON u.id=a.user_id
+               WHERE u.company_id=? AND a.app_type='EVENT' AND a.status='APPROVED' AND substr(a.reviewed_at,1,4)=?
+               GROUP BY m""", (cid, ys)):
+        monthly[r["m"]] = {"cnt": r["cnt"], "total": r["total"]}
     by_dept = db.execute(
-        """SELECT COALESCE(d.name,'(부서 없음)') AS dept,
-                  SUM(CASE WHEN a.app_type='EVENT' THEN 1 ELSE 0 END) AS event_cnt,
-                  COALESCE(SUM(CASE WHEN a.app_type='EVENT' THEN a.amount END),0) AS event_sum,
-                  SUM(CASE WHEN a.app_type='WELFARE' THEN 1 ELSE 0 END) AS welfare_cnt,
-                  COALESCE(SUM(CASE WHEN a.app_type='WELFARE' THEN a.amount END),0) AS welfare_sum
+        """SELECT COALESCE(d.name,'(부서 없음)') AS dept, COUNT(*) AS event_cnt,
+                  COALESCE(SUM(a.amount),0) AS event_sum
            FROM application a JOIN user u ON u.id=a.user_id LEFT JOIN department d ON d.id=u.department_id
-           WHERE a.status='APPROVED' AND substr(a.reviewed_at,1,4)=?
-           GROUP BY dept ORDER BY dept""", (ys,)).fetchall()
+           WHERE u.company_id=? AND a.app_type='EVENT' AND a.status='APPROVED' AND substr(a.reviewed_at,1,4)=?
+           GROUP BY dept ORDER BY dept""", (cid, ys)).fetchall()
     by_kind = db.execute(
-        """SELECT CASE WHEN a.app_type='EVENT' THEN '경조사 · ' || p.category || '(' || p.target || ')'
-                       ELSE '복지포인트 · ' || a.welfare_item END AS kind,
-                  COUNT(*) AS cnt, SUM(a.amount) AS total
-           FROM application a LEFT JOIN event_policy p ON p.id=a.policy_id
-           WHERE a.status='APPROVED' AND substr(a.reviewed_at,1,4)=?
-           GROUP BY kind ORDER BY total DESC""", (ys,)).fetchall()
+        """SELECT p.category || '(' || p.target || ')' AS kind, COUNT(*) AS cnt, SUM(a.amount) AS total
+           FROM application a JOIN user u ON u.id=a.user_id LEFT JOIN event_policy p ON p.id=a.policy_id
+           WHERE u.company_id=? AND a.app_type='EVENT' AND a.status='APPROVED' AND substr(a.reviewed_at,1,4)=?
+           GROUP BY kind ORDER BY total DESC""", (cid, ys)).fetchall()
     return render_template("admin/reports.html", year=year, monthly=monthly, by_dept=by_dept,
                            by_kind=by_kind, this_year=date.today().year)
 
@@ -652,22 +668,23 @@ def _csv_safe(value):
 def reports_export():
     year = _year_arg()
     rows = get_db().execute(
-        S.APP_SELECT + " WHERE a.status='APPROVED' AND substr(a.reviewed_at,1,4)=? ORDER BY a.reviewed_at",
-        (str(year),)).fetchall()
+        S.APP_SELECT + """ WHERE u.company_id=? AND a.app_type='EVENT' AND a.status='APPROVED'
+                           AND substr(a.reviewed_at,1,4)=? ORDER BY a.reviewed_at""",
+        (_cid(), str(year))).fetchall()
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["신청번호", "사번", "이름", "부서", "유형", "구분", "발생일", "금액", "신청일", "승인일", "승인자"])
+    w.writerow(["회사", "신청번호", "사번", "이름", "부서", "구분", "발생일", "금액", "신청일", "승인일", "승인자"])
     for r in rows:
         w.writerow([_csv_safe(v) for v in (
-            r["id"], r["emp_no"], r["user_name"], r["dept_name"], S.TYPE_LABELS[r["app_type"]],
+            r["company_name"], r["id"], r["emp_no"], r["user_name"], r["dept_name"],
             S.app_title(r).split(" · ", 1)[-1], r["event_date"], r["amount"], r["submitted_at"],
             r["reviewed_at"], r["reviewer_name"])])
-    audit("REPORT_EXPORT", str(year), f"{len(rows)}건")
+    audit("REPORT_EXPORT", f"{g.company['name']}/{year}", f"{len(rows)}건")
     return Response("﻿" + buf.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": f"attachment; filename=approved_{year}.csv"})
 
 
-# ================================================================ 감사 로그
+# ================================================================ 감사 로그 (모든 회사 공통)
 @bp.route("/audit")
 def audit_log():
     action = request.args.get("action", "").strip()
