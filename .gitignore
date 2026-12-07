@@ -1,0 +1,10 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Local data (개인 할 일 데이터)
+todo.db
+
+# Local tool settings
+.claude/

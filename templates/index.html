@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block content %}
+<form class="card add-form" method="post" action="{{ url_for('add') }}">
+  <input type="text" name="title" placeholder="할 일을 입력하세요" maxlength="200" autofocus required>
+  <div class="row">
+    <select name="priority">
+      {% for key, label in priorities.items() %}
+        <option value="{{ key }}" {% if key == 'medium' %}selected{% endif %}>우선순위: {{ label }}</option>
+      {% endfor %}
+    </select>
+    <input type="date" name="due_date">
+    <button type="submit" class="btn primary">추가</button>
+  </div>
+</form>
+
+<div class="toolbar">
+  <nav class="tabs">
+    <a href="{{ url_for('index', status='all', q=q) }}" class="{{ 'active' if status == 'all' }}">전체 {{ total }}</a>
+    <a href="{{ url_for('index', status='active', q=q) }}" class="{{ 'active' if status == 'active' }}">진행 중 {{ total - done_count }}</a>
+    <a href="{{ url_for('index', status='done', q=q) }}" class="{{ 'active' if status == 'done' }}">완료 {{ done_count }}</a>
+  </nav>
+  <form method="get" action="{{ url_for('index') }}" class="search">
+    <input type="hidden" name="status" value="{{ status }}">
+    <input type="search" name="q" value="{{ q }}" placeholder="검색">
+  </form>
+</div>
+
+{% if total %}
+<div class="progress"><div style="width: {{ (done_count / total * 100) | round | int }}%"></div></div>
+{% endif %}
+
+<ul class="list">
+  {% for t in todos %}
+  <li class="item {{ 'done' if t.done }}">
+    <form method="post" action="{{ url_for('toggle', todo_id=t.id) }}">
+      <button class="check" title="완료 표시">{{ '✓' if t.done else '' }}</button>
+    </form>
+    <div class="body">
+      <span class="title">{{ t.title }}</span>
+      <div class="meta">
+        <span class="badge {{ t.priority }}">{{ priorities[t.priority] }}</span>
+        {% if t.due_date %}
+          <span class="due {{ 'overdue' if t.due_date < today and not t.done }}">마감 {{ t.due_date }}</span>
+        {% endif %}
+      </div>
+    </div>
+    <a class="btn small" href="{{ url_for('edit', todo_id=t.id) }}">수정</a>
+    <form method="post" action="{{ url_for('delete', todo_id=t.id) }}" onsubmit="return confirm('삭제할까요?');">
+      <button class="btn small danger">삭제</button>
+    </form>
+  </li>
+  {% else %}
+  <li class="empty">할 일이 없습니다.</li>
+  {% endfor %}
+</ul>
+
+{% if done_count %}
+<form method="post" action="{{ url_for('clear_done') }}" class="footer" onsubmit="return confirm('완료된 항목을 모두 삭제할까요?');">
+  <button class="btn link">완료된 항목 모두 삭제</button>
+</form>
+{% endif %}
+{% endblock %}
