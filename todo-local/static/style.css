@@ -66,5 +66,6 @@ button.delete {
 button.delete:hover { background: #fbe3e0; }
 
 .empty { color: #999; text-align: center; padding: 16px 0; }
+.error { color: #c0392b; background: #fdecea; border-radius: 6px; padding: 8px 12px; margin: 8px 0; }
 
 .note { margin-top: 24px; font-size: 0.8rem; color: #999; text-align: center; }

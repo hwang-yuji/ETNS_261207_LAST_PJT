@@ -1,26 +1,40 @@
-// 할 일 데이터는 브라우저 localStorage에만 저장합니다 (서버 저장 없음).
-const STORAGE_KEY = "todos";
-
+// 할 일 데이터는 서버 API(/api/todos)를 통해 Supabase 데이터베이스에 저장합니다.
 const form = document.getElementById("todo-form");
 const input = document.getElementById("todo-input");
 const list = document.getElementById("todo-list");
 const summary = document.getElementById("summary");
 const empty = document.getElementById("empty");
+const errorBox = document.getElementById("error");
 
-function loadTodos() {
-  try {
-    const data = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    return Array.isArray(data) ? data : [];
-  } catch {
-    return [];
+let todos = [];
+
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || "요청에 실패했습니다.");
   }
+  return res.status === 204 ? null : res.json();
 }
 
-function saveTodos() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(todos));
+function showError(message) {
+  errorBox.textContent = message;
+  errorBox.hidden = !message;
 }
 
-let todos = loadTodos();
+// 요청을 실행하고, 실패하면 메시지를 보여 줍니다.
+async function run(action) {
+  try {
+    showError("");
+    await action();
+  } catch (e) {
+    showError(e.message);
+  }
+  render();
+}
 
 function render() {
   list.innerHTML = "";
@@ -33,7 +47,7 @@ function render() {
     checkbox.type = "checkbox";
     checkbox.checked = todo.done;
     checkbox.setAttribute("aria-label", "완료 표시");
-    checkbox.addEventListener("change", () => toggleTodo(todo.id));
+    checkbox.addEventListener("change", () => toggleTodo(todo));
 
     const text = document.createElement("span");
     text.className = "todo-text";
@@ -53,31 +67,39 @@ function render() {
   empty.hidden = todos.length > 0;
 }
 
-function addTodo(text) {
-  todos.unshift({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, done: false });
-  saveTodos();
-  render();
-}
+const loadTodos = () =>
+  run(async () => {
+    todos = await api("/api/todos");
+  });
 
-function toggleTodo(id) {
-  todos = todos.map((t) => (t.id === id ? { ...t, done: !t.done } : t));
-  saveTodos();
-  render();
-}
+const addTodo = (text) =>
+  run(async () => {
+    const todo = await api("/api/todos", { method: "POST", body: JSON.stringify({ text }) });
+    todos.unshift(todo);
+  });
 
-function deleteTodo(id) {
-  todos = todos.filter((t) => t.id !== id);
-  saveTodos();
-  render();
-}
+const toggleTodo = (todo) =>
+  run(async () => {
+    const updated = await api(`/api/todos/${todo.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ done: !todo.done }),
+    });
+    todos = todos.map((t) => (t.id === updated.id ? updated : t));
+  });
 
-form.addEventListener("submit", (e) => {
+const deleteTodo = (id) =>
+  run(async () => {
+    await api(`/api/todos/${id}`, { method: "DELETE" });
+    todos = todos.filter((t) => t.id !== id);
+  });
+
+form.addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = input.value.trim();
   if (!text) return;
-  addTodo(text);
   input.value = "";
+  await addTodo(text);
   input.focus();
 });
 
-render();
+loadTodos();

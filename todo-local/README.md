@@ -1,40 +1,59 @@
-# 할 일 웹앱 (Flask + localStorage)
+# 할 일 웹앱 (Flask + Supabase)
 
 할 일 추가 · 완료 표시 · 삭제를 지원하는 간단한 웹앱입니다.
-데이터는 서버가 아니라 **브라우저 localStorage**에 저장되므로 Vercel 같은 서버리스 환경에서도 파일 쓰기 오류(500) 없이 동작합니다.
+데이터는 **Supabase(PostgreSQL)** 의 `todos` 테이블에 저장되며, 사이트 방문자 모두가 같은 목록을 함께 봅니다.
+
+- 배포 주소: https://etns-261207-pm-five.vercel.app
+- Supabase 프로젝트: `261207_ETNS_DB` (서울 리전)
+
+## 구조
+
+브라우저 → Flask API(`/api/todos`) → Supabase REST API
+
+Supabase secret 키는 서버 환경변수에만 있고 브라우저에는 노출되지 않습니다.
+`todos` 테이블은 RLS가 켜져 있고 정책이 없어서, 공개 키(anon/publishable)로는 직접 접근할 수 없습니다.
+
+## 환경변수
+
+| 이름 | 설명 |
+| --- | --- |
+| `SUPABASE_URL` | `https://<project-ref>.supabase.co` |
+| `SUPABASE_SECRET_KEY` | Supabase secret 키 (`sb_secret_...`) |
+
+- Vercel: Production 환경변수로 등록되어 있습니다.
+- 내 PC: `todo-local/.env.supabase` 파일에 넣어 두면 `app.py`가 자동으로 읽습니다. (Git에는 올라가지 않습니다.)
 
 ## 내 PC에서 실행
 
-PowerShell에서 `프로젝트` 폴더로 이동한 뒤:
-
 ```powershell
 cd todo-local
-```
-
-처음 한 번만 (가상환경 만들고 Flask 설치):
-
-```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
-
-실행:
-
-```powershell
 .\.venv\Scripts\python.exe app.py
 ```
 
-브라우저에서 http://127.0.0.1:5001 을 엽니다. (5000번은 루트 폴더의 기존 앱이 쓰므로 5001번을 사용합니다.) 종료는 터미널에서 `Ctrl + C`.
+브라우저에서 http://127.0.0.1:5001 을 엽니다. 내 PC에서 실행해도 같은 Supabase DB를 사용합니다.
+
+## 데이터베이스 변경 (Supabase CLI)
+
+테이블 정의는 `supabase/migrations/`에 있습니다. 새 마이그레이션을 만들고 올리려면:
+
+```powershell
+supabase migration new <이름>
+supabase db push --remote
+```
+
+## 배포 (Vercel CLI)
+
+```powershell
+vercel deploy --prod
+```
 
 ## 파일 구성
 
-- `app.py` — Flask 서버 (페이지만 제공, 데이터 저장 없음)
+- `app.py` — Flask 서버 (페이지 + `/api/todos` API)
 - `templates/index.html` — 화면
-- `static/app.js` — 추가/완료/삭제 로직, localStorage 저장
+- `static/app.js` — 추가/완료/삭제 로직 (API 호출)
 - `static/style.css` — 스타일
-- `vercel.json` — Vercel 배포 설정
-
-## 참고
-
-- 데이터는 브라우저별로 따로 저장됩니다. 다른 브라우저·기기나 시크릿 창에서는 보이지 않고, 브라우저 데이터를 지우면 함께 지워집니다.
-- Vercel 배포 시 프로젝트의 Root Directory를 `todo-local`로 지정하세요.
+- `supabase/` — Supabase CLI 설정과 마이그레이션
+- `vercel.json`, `.vercelignore` — Vercel 배포 설정

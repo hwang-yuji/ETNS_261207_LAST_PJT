@@ -15,13 +15,15 @@
       <button type="submit">추가</button>
     </form>
 
+    <p id="error" class="error" role="alert" hidden></p>
+
     <p id="summary" class="summary"></p>
 
     <ul id="todo-list" class="todo-list"></ul>
 
     <p id="empty" class="empty" hidden>아직 할 일이 없습니다.</p>
 
-    <p class="note">데이터는 이 브라우저(localStorage)에만 저장됩니다.</p>
+    <p class="note">데이터는 Supabase 데이터베이스에 저장되며, 사이트 방문자 모두가 같은 목록을 함께 봅니다.</p>
   </main>
 
   <script src="{{ url_for('static', filename='app.js') }}"></script>
