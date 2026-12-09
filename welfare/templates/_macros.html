@@ -38,30 +38,60 @@
 {% endif %}
 {%- endmacro %}
 
-{% macro attachment_list(attachments, preview=false, delete_app=none) -%}
+{% macro attachment_list(attachments, preview=false, delete_app=none, purge_app=none) -%}
 {% if attachments %}
 <ul class="files">
   {% for f in attachments %}
   <li>
+    {% if f.deleted_at %}
+    <span class="muted">{{ f.original_name }}</span>
+    <span class="muted small">처리가 끝나 원본을 삭제했습니다 ({{ f.deleted_at[:10] }})</span>
+    {% else %}
     <a href="{{ url_for('employee.download', att_id=f.id) }}" target="_blank" rel="noopener">{{ f.original_name }}</a>
-    <span class="muted small">{{ (f.size_bytes / 1024)|round(1) }}KB</span>
-    <a class="small" href="{{ url_for('employee.download', att_id=f.id, dl=1) }}">내려받기</a>
+    <span class="muted small">{{ (f.size_bytes / 1024)|round(1) }}KB · 보기 전용</span>
+    {% if f.ocr_status == 'CLEAN' %}<span class="check-state ok">자동 판독 통과</span>{% endif %}
     {% if delete_app %}
     <form method="post" class="inline" action="{{ url_for('employee.attachment_delete', app_id=delete_app, att_id=f.id) }}"
           onsubmit="return confirm('이 파일을 삭제할까요?')">
       {{ csrf() }}<button class="link danger small">삭제</button>
     </form>
     {% endif %}
+    {% if purge_app %}
+    <form method="post" class="inline" action="{{ url_for('admin.attachment_purge', app_id=purge_app, att_id=f.id) }}"
+          onsubmit="return confirm('개인정보가 보여 이 파일을 바로 삭제할까요? 되돌릴 수 없고, 반송 내역에 사유만 남습니다.')">
+      {{ csrf() }}<button class="link danger small">개인정보 노출로 즉시 삭제</button>
+    </form>
+    {% endif %}
     {% if preview and f.mime_type.startswith('image/') %}
       <div><img class="preview" src="{{ url_for('employee.download', att_id=f.id) }}" alt="{{ f.original_name }}"></div>
     {% elif preview and f.mime_type == 'application/pdf' %}
-      <div><iframe class="preview-pdf" src="{{ url_for('employee.download', att_id=f.id) }}" title="{{ f.original_name }}"></iframe></div>
+      <div><iframe class="preview-pdf" src="{{ url_for('employee.download', att_id=f.id) }}#toolbar=0" title="{{ f.original_name }}"></iframe></div>
+    {% endif %}
     {% endif %}
   </li>
   {% endfor %}
 </ul>
 {% else %}
-<p class="muted">첨부된 증빙이 없습니다.</p>
+<p class="muted">첨부된 파일이 없습니다.</p>
+{% endif %}
+{%- endmacro %}
+
+{% macro returned_list(returned) -%}
+{% if returned %}
+<ul class="files returned">
+  {% for r in returned %}
+  <li>
+    <strong>{{ r.original_name }}</strong> <span class="muted small">{{ r.created_at }} · {{ '자동 판독' if not r.created_by else '담당자' }}</span>
+    <p class="small">{{ r.reason }}</p>
+    {% if r.preview_path %}
+      <img class="preview" src="{{ url_for('employee.returned_preview', rf_id=r.id) }}" alt="개인정보를 가린 사본: {{ r.original_name }}">
+      <p class="muted small">개인정보를 가린 사본입니다. 원본은 저장하지 않았습니다.</p>
+    {% else %}
+      <p class="muted small">원본은 저장하지 않았고 가린 사본도 없습니다.</p>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
 {% endif %}
 {%- endmacro %}
 

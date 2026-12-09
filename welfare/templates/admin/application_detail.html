@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf, attachment_list, status_badge, limit_box %}
+{% from "_macros.html" import csrf, attachment_list, returned_list, status_badge, limit_box %}
 {% block title %}신청 검토 상세{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -155,9 +155,16 @@
 {% endif %}
 
 <section class="card">
-  <h2>증빙 서류</h2>
-  {{ attachment_list(attachments, preview=true) }}
+  <h2>증빙 서류 <span class="muted small">보기 전용 · 승인·반려하면 원본 즉시 삭제 · 주민번호 자동 판독 {{ '사용 중' if ocr_enabled else '미연결(직접 확인)' }}</span></h2>
+  {{ attachment_list(attachments, preview=true, purge_app=app.id if decidable else none) }}
 </section>
+
+{% if returned %}
+<section class="card">
+  <h2>반송된 서류</h2>
+  {{ returned_list(returned) }}
+</section>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}

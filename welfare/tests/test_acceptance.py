@@ -910,3 +910,121 @@ class EligibilityTest(Base):
             mid = conn.execute("SELECT id FROM family_member WHERE user_id=?", (b_uid,)).fetchone()[0]
         text = str(self.check(b, policy_id=4, beneficiary=mid))
         self.assertNotIn("L006", text)
+
+
+class EvidenceTest(Base):
+    """증빙 보기 전용: OCR 자동 반송(가린 사본만 보관), 처리 후 원본 삭제, 내려받기 없음."""
+
+    def setUp(self):
+        super().setUp()
+        from welfare.ocr import ScanResult
+
+        def fake_ocr(data, mime, name):
+            if "error" in name:
+                raise RuntimeError("OCR 장애")
+            if "unmasked" in name:
+                return ScanResult(True, masked_preview=PNG)
+            return ScanResult(False)
+        self.app.config["OCR_SCANNER"] = fake_ocr
+
+    def stored_files(self):
+        root = self.app.config["UPLOAD_DIR"]
+        return sorted(str(p.relative_to(root)).replace("\\", "/") for p in Path(root).rglob("*") if p.is_file())
+
+    def test_unmasked_rrn_is_auto_returned_and_original_not_stored(self):
+        c, uid = self.employee_client("V001")
+        r = self.apply_event(c, files=[(io.BytesIO(PNG), "unmasked.png"), (io.BytesIO(PDF), "ok.pdf")])
+        self.assertEqual(r.status_code, 302)
+        app_id = self.last_app_id()
+        with self.db() as conn:
+            app = conn.execute("SELECT status, reject_reason FROM application WHERE id=?", (app_id,)).fetchone()
+            atts = conn.execute("SELECT original_name, ocr_status FROM attachment").fetchall()
+            rf = conn.execute("SELECT * FROM returned_file").fetchone()
+        self.assertEqual(app["status"], "SUPPLEMENT")
+        self.assertIn("[자동 반송] unmasked.png", app["reject_reason"])
+        self.assertEqual([(a["original_name"], a["ocr_status"]) for a in atts], [("ok.pdf", "CLEAN")])
+        self.assertEqual(rf["original_name"], "unmasked.png")
+        self.assertIsNone(rf["created_by"])
+        # 저장소에는 정상 파일과 가린 사본만 있다 (원본 없음)
+        files = self.stored_files()
+        self.assertEqual(len(files), 2)
+        self.assertTrue(any(f.startswith("returned/") for f in files))
+        self.assertIn("APP_AUTO_RETURN", self.audit_actions())
+
+        page = c.get(f"/apply/{app_id}").get_data(as_text=True)
+        self.assertIn("반송된 서류", page)
+        self.assertIn("가린 사본", page)
+        self.assertIn(f"/returned/{rf['id']}", c.get("/my/applications?tab=returned").get_data(as_text=True))
+        res = c.get(f"/returned/{rf['id']}")
+        self.assertEqual((res.status_code, res.data), (200, PNG))
+        self.assertEqual(res.headers["Content-Disposition"], "inline")
+        other, _ = self.employee_client("V002")
+        self.assertEqual(other.get(f"/returned/{rf['id']}").status_code, 403)
+        self.assertEqual(self.admin.get(f"/returned/{rf['id']}").status_code, 200)
+
+        # 가린 서류로 다시 올리면 정상 제출
+        r = self.post(c, f"/apply/{app_id}/edit",
+                      {"app_type": "EVENT", "beneficiary": "self", "partner": str(self.spouse_of(uid)),
+                       "policy_id": "1", "event_date": date.today().isoformat(), "action": "submit",
+                       "files": [(io.BytesIO(PNG), "masked.png")]}, content_type="multipart/form-data")
+        self.assertEqual(r.status_code, 302)
+        with self.db() as conn:
+            self.assertEqual(conn.execute("SELECT status FROM application WHERE id=?", (app_id,)).fetchone()[0],
+                             "SUBMITTED")
+
+    def test_draft_with_unmasked_file_keeps_draft_but_not_file(self):
+        c, _ = self.employee_client("V003")
+        self.assertEqual(self.apply_event(c, files=[(io.BytesIO(PNG), "unmasked.png")], action="draft").status_code, 302)
+        with self.db() as conn:
+            self.assertEqual(conn.execute("SELECT status FROM application").fetchone()[0], "DRAFT")
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM attachment").fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM returned_file").fetchone()[0], 1)
+
+    def test_ocr_failure_falls_back_to_manual(self):
+        c, _ = self.employee_client("V004")
+        self.assertEqual(self.apply_event(c, files=[(io.BytesIO(PDF), "error.pdf")]).status_code, 302)
+        with self.db() as conn:
+            a = conn.execute("SELECT status FROM application").fetchone()
+            att = conn.execute("SELECT ocr_status FROM attachment").fetchone()
+        self.assertEqual((a["status"], att["ocr_status"]), ("SUBMITTED", None))
+
+    def test_view_only_and_deleted_after_decision(self):
+        c, _ = self.employee_client("V005")
+        self.apply_event(c)                                  # 결혼(본인)
+        approved = self.last_app_id()
+        self.apply_event(c, policy_id=6)                     # 회갑(부모)
+        rejected = self.last_app_id()
+        self.apply_event(c, policy_id=4)                     # 조의
+        canceled = self.last_app_id()
+        with self.db() as conn:
+            att = {r["application_id"]: r["id"] for r in conn.execute("SELECT id, application_id FROM attachment")}
+        res = c.get(f"/files/{att[approved]}?dl=1")          # 내려받기 요청도 보기로만
+        self.assertEqual(res.headers["Content-Disposition"], "inline")
+        self.assertIn("no-store", res.headers["Cache-Control"])
+        self.assertNotIn("내려받기", c.get(f"/apply/{approved}").get_data(as_text=True))
+        self.assertIn("자동 판독 통과", self.admin.get(f"/admin/applications/{approved}").get_data(as_text=True))
+
+        self.post(self.admin, f"/admin/applications/{approved}/decide", {"decision": "approve"})
+        self.post(self.admin, f"/admin/applications/{rejected}/decide", {"decision": "reject", "reason": "기준 미충족"})
+        self.post(c, f"/apply/{canceled}/cancel")
+        self.assertEqual(self.stored_files(), [])
+        for app_id in (approved, rejected, canceled):
+            self.assertEqual(c.get(f"/files/{att[app_id]}").status_code, 404)
+            self.assertIn("원본을 삭제했습니다", c.get(f"/apply/{app_id}").get_data(as_text=True))
+
+    def test_admin_purges_file_with_personal_info(self):
+        self.app.config["OCR_SCANNER"] = None               # OCR 미연결: 담당자가 직접 확인
+        c, _ = self.employee_client("V006")
+        self.apply_event(c)
+        app_id = self.last_app_id()
+        with self.db() as conn:
+            att_id = conn.execute("SELECT id FROM attachment").fetchone()[0]
+        page = self.admin.get(f"/admin/applications/{app_id}").get_data(as_text=True)
+        self.assertIn("미연결(직접 확인)", page)
+        self.post(self.admin, f"/admin/applications/{app_id}/files/{att_id}/purge", {})
+        self.assertEqual(self.stored_files(), [])
+        with self.db() as conn:
+            rf = conn.execute("SELECT * FROM returned_file").fetchone()
+        self.assertIsNone(rf["preview_path"])
+        self.assertIn("담당자가 파일을 삭제했습니다", c.get(f"/apply/{app_id}").get_data(as_text=True))
+        self.assertIn("FILE_PURGE", self.audit_actions())

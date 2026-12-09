@@ -157,7 +157,10 @@ def review_draft(app, usage, history, attachments, deadline_days, rules=()):
         add(3, "필수 증빙서류", "warn", f"첨부 파일이 없습니다. 필수: {docs}", "docs", "supplement")
     else:
         add(3, "필수 증빙서류", "manual", f"파일 {len(attachments)}개 · 필수: {docs} — 빠진 서류가 없는지 확인하세요.")
-    add(3, "주민번호 가림", "manual", "첨부 서류에 주민등록번호 뒷자리가 보이지 않는지 확인하세요.")
+    if attachments and all(a["ocr_status"] == "CLEAN" for a in attachments):
+        add(3, "주민번호 가림", "ok", "OCR 자동 판독: 가려지지 않은 주민등록번호가 없습니다.")
+    else:
+        add(3, "주민번호 가림", "manual", "첨부 서류에 주민등록번호 뒷자리가 보이지 않는지 확인하세요.")
     add(3, "서류 내용 일치", "manual", "서류의 이름·관계·날짜가 신청 내용과 같은지 확인하세요.")
     _, leaked = mask_personal(app["reason"])
     if leaked:

@@ -346,3 +346,5 @@ label.check input { width: auto; margin: 0; }
 .rule-check { margin: 0 0 16px; padding: 10px 14px; border-radius: 10px; background: #f5f9ff; border: 1px solid #d6e6ff; }
 .rule-check.blocked { background: var(--danger-l); border-color: #f4b4ae; }
 .rule-check ul { margin: 6px 0 0; padding-left: 0; list-style: none; display: grid; gap: 4px; font-size: .9rem; }
+.files.returned li { padding: 8px 0; border-bottom: 1px solid #eee; }
+.files.returned .preview { max-width: 360px; border: 1px solid #ddd; border-radius: 6px; }

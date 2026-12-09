@@ -179,7 +179,7 @@ def read_uploads(files):
         if not data.startswith(_MAGIC[ext]):
             errors.append(f"{name}: 파일 내용이 {ext.upper()} 형식이 아닙니다.")
             continue
-        ok.append({"name": name, "ext": ext, "data": data})
+        ok.append({"name": name, "ext": ext, "data": data, "mime": _MIME[ext]})
     return ok, errors
 
 
@@ -189,10 +189,42 @@ def save_uploads(db, application_id, items):
         rel_path = f"{rel_dir}/{uuid.uuid4().hex}.{it['ext']}"
         storage.save(rel_path, it["data"], _MIME[it["ext"]])
         db.execute(
-            """INSERT INTO attachment (application_id, original_name, stored_path, mime_type, size_bytes)
-               VALUES (?,?,?,?,?)""",
-            (application_id, it["name"], rel_path, _MIME[it["ext"]], len(it["data"])),
+            """INSERT INTO attachment (application_id, original_name, stored_path, mime_type, size_bytes, ocr_status)
+               VALUES (?,?,?,?,?,?)""",
+            (application_id, it["name"], rel_path, _MIME[it["ext"]], len(it["data"]), it.get("ocr")),
         )
+
+
+def live_attachments(db, application_id):
+    """아직 지우지 않은 증빙 (처리가 끝나면 원본은 지워진다)."""
+    return db.execute("SELECT * FROM attachment WHERE application_id=? AND deleted_at IS NULL ORDER BY id",
+                      (application_id,)).fetchall()
+
+
+def purge_attachments(db, application_id):
+    """처리(승인·반려·취소)가 끝난 신청의 증빙 원본을 바로 지운다. 파일 이름·크기 기록만 남긴다."""
+    rows = live_attachments(db, application_id)
+    for row in rows:
+        storage.delete(row["stored_path"])
+        db.execute("UPDATE attachment SET deleted_at=datetime('now','localtime'), stored_path='' WHERE id=?",
+                   (row["id"],))
+    return len(rows)
+
+
+def save_returned(db, application_id, name, reason, preview=None, preview_mime=None, created_by=None):
+    """개인정보 때문에 반송된 서류: 원본 없이 사유와 '가린 사본'(있으면)만 남긴다."""
+    path = None
+    if preview:
+        path = f"returned/{application_id}/{uuid.uuid4().hex}.{'png' if preview_mime == 'image/png' else 'jpg'}"
+        storage.save(path, preview, preview_mime)
+    db.execute("""INSERT INTO returned_file (application_id, original_name, reason, preview_path, preview_mime,
+                                             created_by) VALUES (?,?,?,?,?,?)""",
+               (application_id, name, reason, path, preview_mime if path else None, created_by))
+
+
+def returned_files(db, application_id):
+    return db.execute("SELECT * FROM returned_file WHERE application_id=? ORDER BY id",
+                      (application_id,)).fetchall()
 
 
 def read_attachment(row):

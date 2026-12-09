@@ -6,6 +6,7 @@ from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, r
 
 from . import eligibility as E
 from . import family as F
+from . import ocr as O
 from . import guide as G
 from . import regulations as R
 from . import storage
@@ -155,19 +156,36 @@ def _save_application(app_row=None):
 
     new_files, file_errors = S.read_uploads(request.files.getlist("files"))
     errors += file_errors
-    existing = db.execute("SELECT * FROM attachment WHERE application_id=?",
-                          (app_row["id"] if app_row else 0,)).fetchall()
+    # OCR 자동 판독: 주민번호 뒷자리가 보이는 파일은 저장하지 않는다
+    flagged = []
+    for it in list(new_files):
+        result = O.scan(it)
+        if result is None:
+            continue
+        if result.rrn_unmasked:
+            new_files.remove(it)
+            flagged.append((it, result))
+        else:
+            it["ocr"] = "CLEAN"
+    existing = S.live_attachments(db, app_row["id"] if app_row else 0)
     if len(existing) + len(new_files) > cfg["MAX_FILES_PER_APP"]:
         errors.append(f"증빙 파일은 신청 1건당 {cfg['MAX_FILES_PER_APP']}개까지 올릴 수 있습니다.")
-    if submit and not file_errors and len(existing) + len(new_files) == 0:
+    if submit and not file_errors and not flagged and len(existing) + len(new_files) == 0:
         errors.append("증빙 서류를 1개 이상 첨부해 주세요.")
 
     if errors:
+        if flagged:
+            errors.append("주민등록번호 뒷자리가 보이는 파일(" + ", ".join(it["name"] for it, _ in flagged)
+                          + ")은 저장하지 않았습니다. 뒷자리를 가린 서류로 다시 올려 주세요.")
         for e in errors:
             flash(e, "error")
         return _form_page(form, app_row, existing, status=400)
 
-    if submit:
+    auto_return = bool(flagged) and submit
+    if auto_return:
+        # 자동 반송: 담당자에게 넘기지 않고 바로 보완요청 상태로
+        status, submitted_at = "SUPPLEMENT", now_str()
+    elif submit:
         status, submitted_at = "SUBMITTED", now_str()
     else:
         status = app_row["status"] if app_row else "DRAFT"
@@ -191,8 +209,22 @@ def _save_application(app_row=None):
                       reason=?, status=?, submitted_at=?, beneficiary_id=?, beneficiary_relation=?,
                       partner_id=? WHERE id=?""", (*values, app_id))
     S.save_uploads(db, app_id, new_files)
+    if flagged:
+        names = ", ".join(it["name"] for it, _ in flagged)
+        for it, result in flagged:
+            S.save_returned(db, app_id, it["name"], RRN_RETURN_REASON, result.masked_preview, result.preview_mime)
+        audit("APP_AUTO_RETURN" if auto_return else "FILE_AUTO_REFUSE", f"application:{app_id}", names, commit=False)
 
-    if submit:
+    if auto_return:
+        reason = f"[자동 반송] {names}: {RRN_RETURN_REASON}"
+        db.execute("UPDATE application SET reject_reason=?, reviewed_at=?, reviewer_id=NULL WHERE id=?",
+                   (reason, now_str(), app_id))
+        S.notify(db, uid, reason, url_for("employee.application_detail", app_id=app_id))
+        flash(reason, "error")
+    elif flagged:
+        flash(f"{names}: {RRN_RETURN_REASON}", "error")
+        flash("임시저장했습니다.", "success")
+    elif submit:
         resubmit = app_row is not None and app_row["status"] == "SUPPLEMENT"
         S.notify_admins(db, f"{g.user['name']}님의 신청 {'재제출' if resubmit else '접수'} (신청번호 {app_id})",
                         url_for("admin.application_detail", app_id=app_id))
@@ -202,6 +234,10 @@ def _save_application(app_row=None):
         flash("임시저장했습니다.", "success")
     db.commit()
     return redirect(url_for("employee.application_detail", app_id=app_id))
+
+
+RRN_RETURN_REASON = ("서류에서 가려지지 않은 주민등록번호 뒷자리가 확인되어 파일을 저장하지 않았습니다. "
+                     "뒷자리를 가린 서류로 다시 올려 주세요.")
 
 
 @bp.get("/apply/check")
@@ -261,7 +297,7 @@ def application_detail(app_id):
                (g.user["id"], url_for("employee.application_detail", app_id=app_id)))
     db.commit()
     return render_template("employee/application_detail.html", app=row, attachments=attachments,
-                           editable=row["status"] in S.EDITABLE_STATUSES)
+                           returned=S.returned_files(db, app_id), editable=row["status"] in S.EDITABLE_STATUSES)
 
 
 @bp.route("/apply/<int:app_id>/edit", methods=["GET", "POST"])
@@ -289,8 +325,10 @@ def application_cancel(app_id):
         flash("임시저장 또는 제출됨 상태에서만 취소할 수 있습니다.", "error")
     else:
         db = get_db()
-        db.execute("UPDATE application SET status='CANCELED' WHERE id=? AND status IN ('DRAFT','SUBMITTED')",
-                   (app_id,))
+        cur = db.execute("UPDATE application SET status='CANCELED' WHERE id=? AND status IN ('DRAFT','SUBMITTED')",
+                         (app_id,))
+        if cur.rowcount == 1:
+            S.purge_attachments(db, app_id)          # 취소하면 증빙 원본도 바로 지운다
         audit("APP_CANCEL", f"application:{app_id}")
         flash("신청을 취소했습니다.", "success")
     return redirect(url_for("employee.application_detail", app_id=app_id))
@@ -345,7 +383,13 @@ def my_applications():
     counts = {"": sum(by_status.values())}
     for key, (_, statuses) in MY_TABS.items():
         counts[key] = sum(by_status.get(st, 0) for st in statuses)
-    return render_template("employee/applications.html", rows=rows, pager=pager, tab=tab,
+    returned = {}
+    ids = [r["id"] for r in rows if r["status"] in ("SUPPLEMENT", "REJECTED")]
+    if ids:
+        for rf in db.execute(f"SELECT * FROM returned_file WHERE application_id IN ({','.join('?' * len(ids))})"
+                             " ORDER BY id", ids):
+            returned.setdefault(rf["application_id"], []).append(rf)
+    return render_template("employee/applications.html", rows=rows, pager=pager, tab=tab, returned=returned,
                            tabs=[("", "전체")] + [(k, v[0]) for k, v in MY_TABS.items()], counts=counts)
 
 
@@ -358,14 +402,23 @@ MY_TABS = {
 }
 
 
-# ---------------------------------------------------------------- 증빙 다운로드 (본인 또는 관리자)
+# ---------------------------------------------------------------- 증빙 보기 (본인 또는 관리자, 내려받기 없음)
+def _view_only(data, mimetype):
+    """화면에서 보기만: 내려받기 이름을 주지 않고, 브라우저·프록시에 남기지 않는다."""
+    res = send_file(io.BytesIO(data), mimetype=mimetype, as_attachment=False, max_age=0)
+    res.headers["Content-Disposition"] = "inline"
+    res.headers["Cache-Control"] = "no-store, private"
+    res.headers["X-Content-Type-Options"] = "nosniff"
+    return res
+
+
 @bp.route("/files/<int:att_id>")
 @login_required
 def download(att_id):
     att = get_db().execute(
         """SELECT t.*, a.user_id FROM attachment t JOIN application a ON a.id=t.application_id
            WHERE t.id=?""", (att_id,)).fetchone()
-    if att is None:
+    if att is None or att["deleted_at"]:
         abort(404)
     if g.user["role"] != "ADMIN" and att["user_id"] != g.user["id"]:
         abort(403)
@@ -373,8 +426,25 @@ def download(att_id):
         data = S.read_attachment(att)
     except FileNotFoundError:
         abort(404)
-    return send_file(io.BytesIO(data), mimetype=att["mime_type"], download_name=att["original_name"],
-                     as_attachment=request.args.get("dl") == "1", max_age=0)
+    return _view_only(data, att["mime_type"])
+
+
+@bp.route("/returned/<int:rf_id>")
+@login_required
+def returned_preview(rf_id):
+    """자동 반송된 서류의 '가린 사본' (원본은 저장하지 않음)."""
+    rf = get_db().execute(
+        """SELECT r.*, a.user_id FROM returned_file r JOIN application a ON a.id=r.application_id
+           WHERE r.id=?""", (rf_id,)).fetchone()
+    if rf is None or not rf["preview_path"]:
+        abort(404)
+    if g.user["role"] != "ADMIN" and rf["user_id"] != g.user["id"]:
+        abort(403)
+    try:
+        data = storage.read(rf["preview_path"])
+    except FileNotFoundError:
+        abort(404)
+    return _view_only(data, rf["preview_mime"])
 
 
 # ---------------------------------------------------------------- 회사 규정 (보기 전용)

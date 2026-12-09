@@ -10,6 +10,7 @@ from werkzeug.security import generate_password_hash
 from . import eligibility as E
 from . import family as F
 from . import guide as G
+from . import ocr as O
 from . import regulations as R
 from . import services as S
 from .db import get_db, now_str, seed_company
@@ -613,6 +614,7 @@ def application_detail(app_id):
     db = get_db()
     attachments = db.execute("SELECT * FROM attachment WHERE application_id=? ORDER BY id",
                              (app_id,)).fetchall()
+    live = [a for a in attachments if not a["deleted_at"]]
     history = db.execute(
         S.APP_SELECT + " WHERE a.user_id=? AND a.id != ? AND a.status != 'DRAFT' ORDER BY a.id DESC LIMIT 10",
         (row["user_id"], app_id)).fetchall()
@@ -634,7 +636,8 @@ def application_detail(app_id):
                            history=history, usage=usage, exceeds=exceeds,
                            decidable=row["status"] in S.DECIDABLE_STATUSES,
                            return_reasons=G.reason_options(row["required_docs"], usage["limit"], deadline),
-                           draft=G.review_draft(row, usage, history, attachments, deadline, rules)
+                           returned=S.returned_files(db, app_id), ocr_enabled=O.enabled(),
+                           draft=G.review_draft(row, usage, history, live, deadline, rules)
                            if row["app_type"] == "EVENT" else None)
 
 
@@ -695,6 +698,7 @@ def application_decide(app_id):
             if cur.rowcount != 1:
                 raise RuntimeError("status changed")
             S.add_ledger(db, row["user_id"], row["amount"], "EVENT_PAY", app_id, title, g.user["id"])
+            S.purge_attachments(db, app_id)          # 처리가 끝나면 증빙 원본은 바로 지운다
             S.notify(db, row["user_id"],
                      f"[승인] {title} 신청이 승인되어 {row['amount']:,}원이 지급됩니다.", link)
             audit("APP_APPROVE", f"application:{app_id}", f"{row['emp_no']} {row['amount']:,}원", commit=False)
@@ -707,6 +711,8 @@ def application_decide(app_id):
                 (new_status, g.user["id"], now, reason, app_id))
             if cur.rowcount != 1:
                 raise RuntimeError("status changed")
+            if new_status == "REJECTED":
+                S.purge_attachments(db, app_id)
             label = S.STATUS_LABELS[new_status]
             S.notify(db, row["user_id"], f"[{label}] {title}: {reason}", link)
             audit("APP_REJECT" if action == "reject" else "APP_SUPPLEMENT", f"application:{app_id}", reason,
@@ -717,6 +723,24 @@ def application_decide(app_id):
         db.rollback()
         flash("다른 관리자가 먼저 처리했습니다. 화면을 새로고침해 주세요.", "error")
     return back
+
+
+@bp.post("/applications/<int:app_id>/files/<int:att_id>/purge")
+def attachment_purge(app_id, att_id):
+    """담당자가 주민번호 노출 등을 발견했을 때: 원본을 바로 지우고 반송 내역에 사유만 남긴다."""
+    row = _get_app(app_id)
+    db = get_db()
+    att = db.execute("SELECT * FROM attachment WHERE id=? AND application_id=? AND deleted_at IS NULL",
+                     (att_id, app_id)).fetchone()
+    if att is None:
+        abort(404)
+    reason = request.form.get("reason", "").strip()[:200] or "서류에 가려지지 않은 개인정보가 있어 담당자가 파일을 삭제했습니다."
+    S.delete_attachment_file(att)
+    db.execute("UPDATE attachment SET deleted_at=datetime('now','localtime'), stored_path='' WHERE id=?", (att_id,))
+    S.save_returned(db, app_id, att["original_name"], reason, created_by=g.user["id"])
+    audit("FILE_PURGE", f"application:{app_id}", f"{row['emp_no']} {att['original_name']}")
+    flash("파일을 바로 삭제했습니다. 반송(보완요청)으로 처리해 다시 올리도록 안내해 주세요.", "success")
+    return redirect(url_for("admin.application_detail", app_id=app_id))
 
 
 # ================================================================ 경조사 규정표

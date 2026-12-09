@@ -122,7 +122,20 @@ CREATE TABLE IF NOT EXISTS attachment (
     stored_path     TEXT NOT NULL,
     mime_type       TEXT,
     size_bytes      INTEGER,
-    uploaded_at     DATETIME DEFAULT (datetime('now','localtime'))
+    uploaded_at     DATETIME DEFAULT (datetime('now','localtime')),
+    ocr_status      TEXT,                 -- 'CLEAN' = OCR 자동 판독 통과, NULL = 판독 안 함(담당자 확인)
+    deleted_at      DATETIME              -- 처리(승인·반려·취소)가 끝나 원본 파일을 지운 시각
+);
+
+CREATE TABLE IF NOT EXISTS returned_file (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_id  INTEGER NOT NULL REFERENCES application(id),
+    original_name   TEXT NOT NULL,
+    reason          TEXT NOT NULL,
+    preview_path    TEXT,                 -- 개인정보를 가린 사본 (OCR이 만들어 준 것만, 원본은 저장하지 않음)
+    preview_mime    TEXT,
+    created_by      INTEGER REFERENCES user(id),   -- NULL = 자동 판독
+    created_at      DATETIME DEFAULT (datetime('now','localtime'))
 );
 
 CREATE TABLE IF NOT EXISTS point_ledger (
@@ -169,6 +182,7 @@ CREATE INDEX IF NOT EXISTS idx_att_app     ON attachment(application_id);
 CREATE INDEX IF NOT EXISTS idx_noti_user   ON notification(user_id, is_read);
 CREATE INDEX IF NOT EXISTS idx_regdoc_company ON regulation_doc(company_id, is_current);
 CREATE INDEX IF NOT EXISTS idx_family_user    ON family_member(user_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_returned_app   ON returned_file(application_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_family_hr_ref ON family_member(company_id, hr_ref);
 """
 
@@ -382,6 +396,10 @@ def _migrate_sqlite(conn):
                      ("partner_id", "INTEGER REFERENCES family_member(id)")):
         if col not in cols("application"):
             conn.execute(f"ALTER TABLE application ADD COLUMN {col} {typ}")
+    # 증빙: 자동 판독 결과, 처리 후 삭제 시각
+    for col, typ in (("ocr_status", "TEXT"), ("deleted_at", "DATETIME")):
+        if col not in cols("attachment"):
+            conn.execute(f"ALTER TABLE attachment ADD COLUMN {col} {typ}")
     conn.executescript("""
         CREATE INDEX IF NOT EXISTS idx_user_company   ON user(company_id);
         CREATE INDEX IF NOT EXISTS idx_app_beneficiary ON application(beneficiary_id);

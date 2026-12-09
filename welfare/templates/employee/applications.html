@@ -30,6 +30,9 @@
           {% if a.status in ('SUPPLEMENT', 'REJECTED') and a.reject_reason %}
             <a href="{{ url_for('employee.application_detail', app_id=a.id) }}" title="{{ a.reject_reason }}">{{ a.reject_reason }}</a>
             {% if a.status == 'SUPPLEMENT' %}<a class="btn small primary" href="{{ url_for('employee.application_edit', app_id=a.id) }}">보완 후 재제출</a>{% endif %}
+            {% for r in returned.get(a.id, []) if r.preview_path %}
+              <a class="small" href="{{ url_for('employee.returned_preview', rf_id=r.id) }}" target="_blank" rel="noopener">가린 서류 보기 ({{ r.original_name }})</a>
+            {% endfor %}
           {% else %}<span class="muted">-</span>{% endif %}
         </td>
       </tr>

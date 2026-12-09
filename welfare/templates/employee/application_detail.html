@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf, attachment_list, status_badge %}
+{% from "_macros.html" import csrf, attachment_list, returned_list, status_badge %}
 {% block title %}신청 상세{% endblock %}
 {% block content %}
 <h1>신청번호 {{ app.id }} {{ status_badge(app.status) }}</h1>
@@ -23,8 +23,16 @@
     <dt>처리일</dt><dd>{{ app.reviewed_at or '-' }}{% if app.reviewer_name %} ({{ app.reviewer_name }}){% endif %}</dd>
   </dl>
   <h3>증빙 서류</h3>
+  <p class="muted small">증빙 서류는 화면에서 보기만 할 수 있고, 처리(승인·반려·취소)가 끝나면 원본을 바로 삭제합니다.</p>
   {{ attachment_list(attachments) }}
 </section>
+
+{% if returned %}
+<section class="card">
+  <h2>반송된 서류</h2>
+  {{ returned_list(returned) }}
+</section>
+{% endif %}
 
 <div class="actions">
   {% if editable %}
