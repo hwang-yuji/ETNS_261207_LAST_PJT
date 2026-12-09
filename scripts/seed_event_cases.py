@@ -63,6 +63,14 @@ EMPLOYEES = [
     ("S2704", "송예은", "경영지원팀", "사원", "2025-03-04"),
     ("S2705", "황민재", "개발팀", "사원", "2023-09-11"),
     ("S2706", "조아린", "영업팀", "대리", "2021-05-24"),
+    # 규정 점검 예시 (가족관계·중복·대상 아님·근속·자동 반송)
+    ("S2616", "신동하", "개발팀", "대리", "2019-04-01"),
+    ("S2617", "구하늘", "영업팀", "과장", "2014-03-03"),
+    ("S2618", "탁수빈", "경영지원팀", "사원", "2024-01-08"),
+    ("S2619", "길태오", "개발팀", "과장", "2016-06-01"),
+    ("S2620", "길나래", "인사팀", "대리", "2019-09-02"),
+    ("S2707", "백승민", "영업팀", "대리", "2020-07-01"),
+    ("S2708", "피유나", "개발팀", "사원", "2026-09-01"),
 ]
 
 RRN_RETURN = ("증빙서류에 주민등록번호 뒷자리가 가려지지 않은 채 노출되어 있습니다. "
@@ -395,6 +403,244 @@ def _past_case(emp, policy, event_date, reason):
 CASES += [_past_case(*p) for p in PAST_PAYOUTS]
 
 
+# ---------------------------------------------------------------- 규정 점검 예시
+# 규정표 보강: 비어 있는 칸만 채운다 (관리자가 이미 정한 값은 건드리지 않음)
+RULE_SETTINGS = {
+    "이트너스": {
+        ("결혼", "본인"): dict(article_ref="경조금 지급규정 제4조 1항"),
+        ("결혼", "자녀"): dict(max_count=2, article_ref="경조금 지급규정 제4조 2항"),
+        ("출산", "본인·배우자"): dict(article_ref="경조금 지급규정 제5조"),
+        ("조의", "부모·배우자"): dict(max_count=1, article_ref="경조금 지급규정 제6조 1항"),
+        ("조의", "조부모·형제자매"): dict(max_count=1, article_ref="경조금 지급규정 제6조 2항"),
+        ("회갑·칠순", "부모"): dict(max_count=2, article_ref="경조금 지급규정 제7조"),
+    },
+    "삼트너스": {
+        ("결혼", "본인"): dict(article_ref="복리후생 규정 제12조"),
+        ("조의", "부모·배우자"): dict(max_count=1, article_ref="복리후생 규정 제14조 1항"),
+        ("회갑·칠순", "부모"): dict(min_tenure_months=12, article_ref="복리후생 규정 제15조 (근속 1년 이상)"),
+    },
+}
+# 회사마다 다른 규정 예: 삼트너스는 '본인의' 숙부·고모 조의만 지원 (배우자 숙부는 대상 아님)
+EXTRA_POLICIES = {
+    "삼트너스": [dict(category="조의", target="숙부·고모", amount=100_000, required_docs="부고장, 가족관계증명서",
+                     relations="UNCLE_AUNT", max_count=1, article_ref="복리후생 규정 제14조 3항 (본인의 숙부·고모)")],
+}
+
+# 인사시스템에서 받은 것처럼 등록하는 가족 (이름·생년월일은 모두 지어낸 예시)
+# 사번: [(키, 관계, 이름, 생년월일, 현재 가족 여부)]
+FAMILY = {
+    "S2616": [("wife", "SPOUSE", "한소율", "1994-06-11", True)],
+    "S2617": [("ex", "SPOUSE", "이지아", "1987-02-02", False),          # 이혼 → 비활성
+              ("wife", "SPOUSE", "정다온", "1990-09-15", True)],
+    "S2619": [("father", "PARENT", "길상철", "1958-03-21", True)],
+    "S2620": [("father", "PARENT", "길상철", "1958-03-21", True)],      # 같은 아버지 (사내 남매)
+    "S2707": [("wife", "SPOUSE", "문하린", "1992-12-01", True),
+              ("w_uncle", "SPOUSE_UNCLE_AUNT", "윤기석", "1955-01-30", True)],
+    "S2708": [("mother", "PARENT", "피정민", "1966-04-04", True)],
+}
+
+RRN_AUTO_RETURN = ("서류에서 가려지지 않은 주민등록번호 뒷자리가 확인되어 파일을 저장하지 않았습니다. "
+                   "뒷자리를 가린 서류로 다시 올려 주세요.")
+
+# who: 'self' 또는 FAMILY 키, partner: 본인 결혼의 혼인 상대(FAMILY 키)
+RULE_CASES = [
+    {
+        "emp": "S2616", "policy": ("결혼", "본인"), "event_date": "2026-02-14", "who": "self", "partner": "wife",
+        "status": "APPROVED", "submitted_at": "2026-02-17 10:15:00", "reviewed_at": "2026-02-18 15:30:00",
+        "reason": "본인 결혼.", "docs": [("청첩장.pdf", ["[SAMPLE] Wedding Invitation",
+                                                      "Groom: SHIN DONGHA / Bride: HAN SOYUL"])],
+        "point": "(지급 이력) 한소율과의 결혼 — 지급 완료",
+    },
+    {
+        "emp": "S2616", "policy": ("결혼", "본인"), "event_date": "2026-11-29", "who": "self", "partner": "wife",
+        "status": "SUBMITTED", "submitted_at": "2026-12-03 11:20:07",
+        "reason": "본인 결혼식(2026-11-29). 혼인신고는 2월에 했고 예식을 이번에 올렸습니다.",
+        "docs": [("청첩장.pdf", ["[SAMPLE] Wedding Invitation", "Groom: SHIN DONGHA / Bride: HAN SOYUL",
+                                "Date: 2026-11-29 (Sun) 11:00"])],
+        "point": "규정 점검 · 같은 배우자로 두 번째 결혼 축하금 — '중복 지원' 차단 (승인 불가)",
+    },
+    {
+        "emp": "S2617", "policy": ("결혼", "본인"), "event_date": "2019-05-11", "who": "self", "partner": "ex",
+        "status": "APPROVED", "submitted_at": "2019-05-14 10:15:00", "reviewed_at": "2019-05-15 15:30:00",
+        "reason": "본인 결혼.", "docs": [("청첩장.pdf", ["[SAMPLE] Wedding Invitation",
+                                                      "Groom: KOO HANEUL / Bride: LEE JIA"])],
+        "point": "(지급 이력) 2019년 이지아와의 결혼",
+    },
+    {
+        "emp": "S2617", "policy": ("결혼", "본인"), "event_date": "2026-12-05", "who": "self", "partner": "wife",
+        "status": "SUBMITTED", "submitted_at": "2026-12-07 09:40:51",
+        "reason": "본인 재혼(2026-12-05). 청첩장과 혼인관계증명서 첨부합니다.",
+        "docs": [("청첩장.pdf", ["[SAMPLE] Wedding Invitation", "Groom: KOO HANEUL / Bride: JUNG DAON",
+                                "Date: 2026-12-05 (Sat) 13:00"]),
+                 ("혼인관계증명서.pdf", ["[SAMPLE] Marriage Certificate", "Name: KOO HANEUL",
+                                     "Spouse: JUNG DAON", "RRN: 830317-1******"])],
+        "point": "규정 점검 · 다른 배우자와의 재혼 — 중복 아님, 예전 이력만 '확인 필요'로 표시",
+    },
+    {
+        "emp": "S2618", "policy": ("출산", "본인·배우자"), "event_date": "2026-12-01", "who": "self",
+        "status": "SUPPLEMENT", "submitted_at": "2026-12-04 13:05:44",
+        "reason": "배우자 출산(2026-12-01). 출생증명서 첨부.",
+        "reject_reason": "[자동 반송] 출생증명서.pdf: " + RRN_AUTO_RETURN,
+        "docs": [], "returned": ["출생증명서.pdf"],
+        "point": "OCR 자동 반송 · 주민번호 뒷자리 노출 — 원본은 저장하지 않고 가린 사본만 보기",
+    },
+    {
+        "emp": "S2619", "policy": ("조의", "부모·배우자"), "event_date": "2026-12-03", "who": "father",
+        "status": "SUBMITTED", "submitted_at": "2026-12-05 08:30:12",
+        "reason": "부친상(2026-12-03). 부고장, 가족관계증명서 첨부.",
+        "docs": [("부고장.pdf", ["[SAMPLE] Obituary Notice", "Deceased: GIL SANGCHEOL (1958-03-21)",
+                              "Date of death: 2026-12-03", "Children: GIL TAEO, GIL NARAE"]),
+                 ("가족관계증명서.pdf", ["[SAMPLE] Family Relation Certificate", "Principal: GIL TAEO",
+                                     "Father: GIL SANGCHEOL (1958-03-21)"])],
+        "point": "규정 점검 · 사내 남매가 같은 부친상 신청 — '다른 직원 신청' 확인 필요",
+    },
+    {
+        "emp": "S2620", "policy": ("조의", "부모·배우자"), "event_date": "2026-12-03", "who": "father",
+        "status": "SUBMITTED", "submitted_at": "2026-12-05 14:02:39",
+        "reason": "부친상(2026-12-03). 오빠(개발팀 길태오)도 신청했습니다.",
+        "docs": [("부고장.pdf", ["[SAMPLE] Obituary Notice", "Deceased: GIL SANGCHEOL (1958-03-21)",
+                              "Date of death: 2026-12-03"]),
+                 ("가족관계증명서.pdf", ["[SAMPLE] Family Relation Certificate", "Principal: GIL NARAE",
+                                     "Father: GIL SANGCHEOL (1958-03-21)"])],
+        "point": "규정 점검 · 위 길태오 건과 같은 대상자(이름·생년월일) — 동명이인이 아님을 생년월일로 확인",
+    },
+    {
+        "emp": "S2707", "policy": ("조의", "숙부·고모"), "event_date": "2026-12-04", "who": "w_uncle",
+        "status": "SUBMITTED", "submitted_at": "2026-12-06 10:11:26",
+        "reason": "처숙부상(2026-12-04). 부고장 첨부합니다.",
+        "docs": [("부고장.pdf", ["[SAMPLE] Obituary Notice", "Deceased: YOON KISEOK",
+                              "Date of death: 2026-12-04", "Relation: wife's uncle"])],
+        "point": "규정 점검 · 삼트너스는 본인의 숙부·고모만 지원 — 배우자 숙부는 '지원 대상 아님' 차단",
+    },
+    {
+        "emp": "S2708", "policy": ("회갑·칠순", "부모"), "event_date": "2026-11-30", "who": "mother",
+        "status": "SUBMITTED", "submitted_at": "2026-12-02 16:44:03",
+        "reason": "모친 회갑(2026-11-30). 가족관계증명서 첨부.",
+        "docs": [("가족관계증명서.pdf", ["[SAMPLE] Family Relation Certificate", "Principal: PI YUNA",
+                                     "Mother: PI JEONGMIN (1966-04-04)"])],
+        "point": "규정 점검 · 근속 1년 이상 조건 (입사 2026-09) — '근속 조건' 차단",
+    },
+]
+
+
+def masked_preview_png(width=360, height=240):
+    """OCR이 돌려준 '가린 사본' 예시: 글줄은 회색 막대, 주민번호 자리는 검은 칸 (Pillow 없이 PNG 생성)."""
+    import struct
+    import zlib
+
+    rows = [[(255, 255, 255)] * width for _ in range(height)]
+
+    def box(x0, y0, x1, y1, color):
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                rows[y][x] = color
+
+    box(24, 24, 220, 40, (120, 120, 120))                     # 제목
+    for i, y in enumerate(range(64, 200, 24)):
+        box(24, y, 24 + (300 if i % 2 else 240), y + 10, (200, 200, 200))
+    box(150, 110, 250, 130, (20, 20, 20))                      # 가린 주민번호 뒷자리
+    raw = b"".join(b"\x00" + bytes(c for px in r for c in px) for r in rows)
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def seed_rules(db, company_ids):
+    """규정표 빈칸 채우기와 회사별 추가 규정."""
+    for cname, rules in RULE_SETTINGS.items():
+        for (cat, target), values in rules.items():
+            for col, val in values.items():
+                db.execute(f"UPDATE event_policy SET {col}=? WHERE company_id=? AND category=? AND target=? "
+                           f"AND {col} IS NULL", (val, company_ids[cname], cat, target))
+    for cname, rules in EXTRA_POLICIES.items():
+        cid = company_ids[cname]
+        for r in rules:
+            if not db.execute("SELECT 1 FROM event_policy WHERE company_id=? AND category=? AND target=?",
+                              (cid, r["category"], r["target"])).fetchone():
+                db.execute("""INSERT INTO event_policy (company_id, category, target, amount, required_docs,
+                                                        relations, max_count, article_ref)
+                              VALUES (?,?,?,?,?,?,?,?)""",
+                           (cid, r["category"], r["target"], r["amount"], r["required_docs"], r["relations"],
+                            r["max_count"], r["article_ref"]))
+                print(f"  {cname} 규정 추가: {r['category']}({r['target']})")
+
+
+def seed_family(db, user_ids, user_company):
+    """예시 가족을 인사시스템 연동(HR)으로 들어온 것처럼 등록. (사번, 키) → family_member.id"""
+    members = {}
+    for emp, rows in FAMILY.items():
+        cid = user_company[emp]
+        for key, rel, name, birth, active in rows:
+            ref = f"SAMPLE-{emp}-{key}"
+            row = db.execute("SELECT id FROM family_member WHERE company_id=? AND hr_ref=?", (cid, ref)).fetchone()
+            members[(emp, key)] = row["id"] if row else db.execute(
+                """INSERT INTO family_member (company_id, user_id, relation, name, birth_date, hr_ref, source,
+                                              is_active) VALUES (?,?,?,?,?,?, 'HR', ?)""",
+                (cid, user_ids[emp], rel, name, birth, ref, 1 if active else 0)).lastrowid
+    return members
+
+
+def seed_rule_cases(db, storage, S, admin_id, company_ids, user_ids, user_company):
+    """가족·혼인 상대가 지정된 신청 사례 (관리자 화면 '규정 점검' 카드 연습용)."""
+    seed_rules(db, company_ids)
+    members = seed_family(db, user_ids, user_company)
+    added = 0
+    for c in RULE_CASES:
+        pol = db.execute("SELECT id, amount FROM event_policy WHERE company_id=? AND category=? AND target=?",
+                         (user_company[c["emp"]], *c["policy"])).fetchone()
+        uid = user_ids[c["emp"]]
+        if db.execute("SELECT 1 FROM application WHERE user_id=? AND policy_id=? AND event_date=?",
+                      (uid, pol["id"], c["event_date"])).fetchone():
+            continue
+        title = f"경조사 · {c['policy'][0]}({c['policy'][1]})"
+        if c["who"] == "self":
+            ben_id, ben_rel = None, "SELF"
+        else:
+            ben_id = members[(c["emp"], c["who"])]
+            ben_rel = next(f[1] for f in FAMILY[c["emp"]] if f[0] == c["who"])
+        partner_id = members[(c["emp"], c["partner"])] if c.get("partner") else None
+        app_id = db.execute(
+            """INSERT INTO application (user_id, app_type, policy_id, event_date, amount, reason, status,
+                                        reject_reason, reviewer_id, submitted_at, reviewed_at, created_at,
+                                        beneficiary_id, beneficiary_relation, partner_id)
+               VALUES (?, 'EVENT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (uid, pol["id"], c["event_date"], pol["amount"], c["reason"], c["status"], c.get("reject_reason"),
+             admin_id if c["status"] == "APPROVED" else None, c["submitted_at"], c.get("reviewed_at"),
+             c["submitted_at"], ben_id, ben_rel, partner_id)).lastrowid
+        for name, lines in c["docs"]:
+            data = sample_pdf(lines)
+            if c["status"] == "APPROVED":       # 처리가 끝난 건은 원본을 지운 상태로 둔다
+                db.execute("""INSERT INTO attachment (application_id, original_name, stored_path, mime_type,
+                                                      size_bytes, uploaded_at, deleted_at)
+                              VALUES (?,?,'',?,?,?,?)""",
+                           (app_id, name, "application/pdf", len(data), c["submitted_at"], c["reviewed_at"]))
+                continue
+            rel = f"{c['submitted_at'][:4]}/{app_id}/{uuid.uuid4().hex}.pdf"
+            storage.save(rel, data, "application/pdf")
+            db.execute("""INSERT INTO attachment (application_id, original_name, stored_path, mime_type,
+                                                  size_bytes, uploaded_at) VALUES (?,?,?,?,?,?)""",
+                       (app_id, name, rel, "application/pdf", len(data), c["submitted_at"]))
+        for name in c.get("returned", []):
+            S.save_returned(db, app_id, name, RRN_AUTO_RETURN, masked_preview_png(), "image/png")
+            db.execute("INSERT INTO notification (user_id, message, link, created_at) VALUES (?,?,?,?)",
+                       (uid, f"[자동 반송] {title}: 주민등록번호 뒷자리가 보이는 서류는 저장하지 않았습니다.",
+                        f"/apply/{app_id}", c["submitted_at"]))
+        if c["status"] == "APPROVED":
+            db.execute("""INSERT INTO point_ledger (user_id, amount, tx_type, application_id, memo,
+                                                    created_by, created_at) VALUES (?,?,'EVENT_PAY',?,?,?,?)""",
+                       (uid, pol["amount"], app_id, title, admin_id, c["reviewed_at"]))
+        elif c["status"] == "SUBMITTED":
+            who = next(e[1] for e in EMPLOYEES if e[0] == c["emp"])
+            S.notify_admins(db, f"{who}님의 신청 접수 (신청번호 {app_id})", f"/admin/applications/{app_id}")
+        added += 1
+        print(f"  #{app_id:<4} {c['emp']} {S.STATUS_LABELS[c['status']]:<5} {title:<22} {c['point']}")
+    return added
+
+
 # ---------------------------------------------------------------- 예시 증빙 PDF
 def sample_pdf(lines):
     """기본 Helvetica 글꼴로 영문 몇 줄을 쓴 1쪽짜리 PDF."""
@@ -442,8 +688,14 @@ def remove(db, storage):
         amarks = ",".join("?" * len(app_ids))
         for att in db.execute(f"SELECT stored_path FROM attachment WHERE application_id IN ({amarks})",
                               app_ids).fetchall():
-            storage.delete(att["stored_path"])
+            if att["stored_path"]:
+                storage.delete(att["stored_path"])
         db.execute(f"DELETE FROM attachment WHERE application_id IN ({amarks})", app_ids)
+        for rf in db.execute(f"SELECT preview_path FROM returned_file WHERE application_id IN ({amarks})",
+                             app_ids).fetchall():
+            if rf["preview_path"]:
+                storage.delete(rf["preview_path"])
+        db.execute(f"DELETE FROM returned_file WHERE application_id IN ({amarks})", app_ids)
         db.execute(f"DELETE FROM point_ledger WHERE application_id IN ({amarks})", app_ids)
         links = [f"/admin/applications/{i}" for i in app_ids]
         db.execute(f"DELETE FROM notification WHERE link IN ({','.join('?' * len(links))})", links)
@@ -454,6 +706,7 @@ def remove(db, storage):
     db.execute(f"DELETE FROM notification WHERE user_id IN ({marks})", ids)
     if app_ids:
         db.execute(f"DELETE FROM application WHERE id IN ({amarks})", app_ids)
+    db.execute(f"DELETE FROM family_member WHERE user_id IN ({marks})", ids)
     db.execute(f"DELETE FROM user WHERE id IN ({marks})", ids)
     return len(app_ids)
 
@@ -554,7 +807,7 @@ def seed(db, storage):
             _record_decision(db, S, admin_id, uid, app_id, title, c)
         added += 1
         print(f"  #{app_id:<4} {c['emp']} {S.STATUS_LABELS[c['status']]:<5} {title:<22} {c['point']}")
-    return added
+    return added + seed_rule_cases(db, storage, S, admin_id, company_ids, user_ids, user_company)
 
 
 def main():
@@ -589,7 +842,7 @@ def main():
             if not args.remove:
                 added = seed(db, storage)
                 print(f"경조사 신청 {added}건을 넣거나 처리했습니다. (예시 사례 전체 {len(CASES)}건, "
-                      f"{datetime.now():%Y-%m-%d %H:%M})" if added else "새로 넣거나 처리할 사례가 없습니다.")
+                      f"+ 규정 점검 {len(RULE_CASES)}건, {datetime.now():%Y-%m-%d %H:%M})" if added else "새로 넣거나 처리할 사례가 없습니다.")
             db.commit()
         except BaseException:
             db.rollback()

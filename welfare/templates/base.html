@@ -18,7 +18,9 @@
 <header class="topbar">
   <div class="wrap topbar-inner">
     <a class="brand" href="{{ url_for('admin.dashboard') if is_admin else url_for('employee.dashboard') }}">
-      <span class="brand-mark" aria-hidden="true">경</span>
+      {% if BRAND_LOGO %}<img class="brand-logo" src="{{ url_for('static', filename=BRAND_LOGO) }}" alt="이트너스">
+      {% else %}<span class="brand-word" aria-label="이트너스">ETNERS</span>{% endif %}
+      <span class="brand-sep" aria-hidden="true"></span>
       경조사 지원{% if is_admin %} <span class="tag">관리자</span>{% elif g.user and g.user.company_name %} <span class="tag">{{ g.user.company_name }}</span>{% endif %}
     </a>
     {% if g.user %}
@@ -75,8 +77,25 @@
   {% block content %}{% endblock %}
 </main>
 <footer class="footer">
-  <div class="wrap">경조사 지원 관리 시스템</div>
+  <div class="wrap">
+    <section class="faq-bot" id="faq-bot" data-csrf="{{ csrf_token() }}"
+             data-ask="{{ url_for('faq.ask') }}" data-suggest="{{ url_for('faq.suggest') }}">
+      <div class="faq-head">
+        <strong>자주 묻는 질문</strong>
+        <span class="faq-mode muted small" id="faq-mode">FAQ 검색</span>
+      </div>
+      <form class="faq-form" id="faq-form" autocomplete="off">
+        <input type="text" id="faq-q" maxlength="300" placeholder="예: 배우자 숙부 조사도 지원되나요?" aria-label="질문">
+        <button class="btn" type="submit">묻기</button>
+      </form>
+      <div class="faq-chips" id="faq-chips"></div>
+      <div class="faq-answer" id="faq-answer" hidden></div>
+      <p class="muted small">이름·주민등록번호·전화번호 같은 개인정보는 적지 마세요. 질문과 답은 저장하지 않습니다.</p>
+    </section>
+    <div class="footer-note">이트너스 · 경조사 지원 관리 시스템</div>
+  </div>
 </footer>
+<script src="{{ url_for('static', filename='faq.js') }}" defer></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

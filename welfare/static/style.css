@@ -12,8 +12,11 @@
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
+/* 글씨체: 모든 글자를 프리텐다드로 (입력칸·버튼·표·코드 포함) */
+:root { --font: "Pretendard Variable", "Pretendard", -apple-system, "Malgun Gothic", system-ui, sans-serif; }
+body, button, input, select, textarea, table, code, pre, kbd, samp, dialog { font-family: var(--font); }
 body { margin: 0; background: var(--bg); color: var(--text);
-  font: 15px/1.6 "Pretendard Variable", "Pretendard", -apple-system, "Malgun Gothic", system-ui, sans-serif;
+  font: 15px/1.6 var(--font);
   letter-spacing: -0.01em; -webkit-font-smoothing: antialiased; }
 a { color: var(--primary-d); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -348,3 +351,31 @@ label.check input { width: auto; margin: 0; }
 .rule-check ul { margin: 6px 0 0; padding-left: 0; list-style: none; display: grid; gap: 4px; font-size: .9rem; }
 .files.returned li { padding: 8px 0; border-bottom: 1px solid #eee; }
 .files.returned .preview { max-width: 360px; border: 1px solid #ddd; border-radius: 6px; }
+
+/* 이트너스 로고 (static/brand/etners-logo.svg 또는 .png가 있으면 그 파일을 씀) */
+.brand-logo { height: 26px; width: auto; display: block; }
+.brand-word { font-weight: 900; letter-spacing: .04em; color: var(--primary-d); font-size: 1.05rem; }
+.brand-sep { width: 1px; height: 18px; background: var(--line-strong); }
+
+/* 신청 목록 보기 방법 */
+.view-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--soft); margin: -4px 0 12px; }
+.view-tabs a { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--text); background: #fff; }
+.view-tabs a.on { background: var(--primary-l); border-color: var(--primary); color: var(--primary-d); font-weight: 700; }
+.view-tabs a:hover { text-decoration: none; border-color: var(--primary); }
+tr.group-row th { background: var(--primary-l); text-align: left; font-weight: 700; color: var(--text); padding-top: 10px; }
+
+/* 하단 자주 묻는 질문 도우미 */
+.faq-bot { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; color: var(--text); font-size: .9rem; }
+.faq-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.faq-mode { padding: 2px 8px; border-radius: 999px; background: var(--primary-l); color: var(--primary-d); }
+.faq-form { display: flex; gap: 8px; }
+.faq-form input { flex: 1; min-width: 0; }
+.faq-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.faq-chip { border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 3px 10px; font-size: .78rem; cursor: pointer; color: var(--text); }
+.faq-chip:hover { border-color: var(--primary); color: var(--primary-d); }
+.faq-answer { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 10px; }
+.faq-answer p { margin: 4px 0; white-space: pre-line; }
+.faq-src { font-size: .72rem; font-weight: 700; color: var(--primary-d); }
+.faq-related summary { cursor: pointer; color: var(--soft); font-size: .8rem; margin-top: 6px; }
+.faq-rq { font-weight: 600; margin-top: 8px !important; }
+.footer-note { color: var(--soft); }

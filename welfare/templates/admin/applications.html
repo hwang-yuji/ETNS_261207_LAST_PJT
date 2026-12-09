@@ -2,29 +2,54 @@
 {% from "_macros.html" import status_badge, pagination %}
 {% block title %}신청 검토{% endblock %}
 {% block content %}
-<h1>신청 검토 <span class="muted small">{{ g.company.name }}</span></h1>
+<h1>신청 검토 <span class="muted small">{{ '모든 고객사' if scope == 'all' else g.company.name }}</span></h1>
 <form class="filters" method="get">
   <select name="status">
     <option value="pending" {{ 'selected' if status == 'pending' }}>검토 대기 (제출됨+검토중)</option>
     <option value="all" {{ 'selected' if status == 'all' }}>전체</option>
     {% for k, v in STATUS_LABELS.items() if k != 'DRAFT' %}<option value="{{ k }}" {{ 'selected' if status == k }}>{{ v }}</option>{% endfor %}
   </select>
+  <select name="scope" title="범위">
+    <option value="company" {{ 'selected' if scope == 'company' }}>{{ g.company.name }}만</option>
+    <option value="all" {{ 'selected' if scope == 'all' }}>모든 고객사</option>
+  </select>
+  {% if scope == 'company' %}
   <select name="dept">
     <option value="">전체 부서</option>
     {% for d in departments %}<option value="{{ d.id }}" {{ 'selected' if dept == d.id }}>{{ d.name }}</option>{% endfor %}
   </select>
+  {% endif %}
   <input type="date" name="from" value="{{ date_from }}" title="제출일 시작"> ~
   <input type="date" name="to" value="{{ date_to }}" title="제출일 끝">
+  <select name="sort" title="정렬">
+    {% for k, v in sorts.items() %}<option value="{{ k }}" {{ 'selected' if sort == k }}>{{ v[0] }}</option>{% endfor %}
+  </select>
+  <select name="group" title="묶어 보기">
+    {% for k, v in group_options.items() %}<option value="{{ k }}" {{ 'selected' if group == k }}>{{ v[0] }}</option>{% endfor %}
+  </select>
   <button class="btn">조회</button>
 </form>
+<p class="view-tabs small">
+  빠른 보기:
+  <a href="?status={{ status }}&sort=submitted" class="{{ 'on' if sort == 'submitted' and not group }}">신청순</a>
+  <a href="?status={{ status }}&sort=recent" class="{{ 'on' if sort == 'recent' and not group }}">최신순</a>
+  <a href="?status={{ status }}&group=company&sort=submitted" class="{{ 'on' if group == 'company' }}">고객사별</a>
+  <a href="?status={{ status }}&group=status&sort=submitted&scope={{ scope }}" class="{{ 'on' if group == 'status' }}">상태별</a>
+  <a href="?status={{ status }}&group=category&sort=submitted&scope={{ scope }}" class="{{ 'on' if group == 'category' }}">경조 구분별</a>
+</p>
 <section class="card">
   {% if rows %}
   <table>
-    <thead><tr><th>번호</th><th>신청자</th><th>부서</th><th>내용</th><th>발생일</th><th class="num">금액</th><th>상태</th><th>제출일</th></tr></thead>
+    <thead><tr><th>번호</th>{% if scope == 'all' and group != 'company' %}<th>고객사</th>{% endif %}<th>신청자</th><th>부서</th><th>내용</th><th>발생일</th><th class="num">금액</th><th>상태</th><th>제출일</th></tr></thead>
+    {% for name, items in groups %}
     <tbody>
-    {% for a in rows %}
+      {% if group %}
+      <tr class="group-row"><th colspan="9">{{ name }} <span class="muted small">{{ items|length }}건 · {{ items|sum(attribute='amount')|won }}원</span></th></tr>
+      {% endif %}
+      {% for a in items %}
       <tr>
         <td>{{ a.id }}</td>
+        {% if scope == 'all' and group != 'company' %}<td>{{ a.company_name or '-' }}</td>{% endif %}
         <td>{{ a.user_name }} <span class="muted small">{{ a.emp_no }}</span></td>
         <td>{{ a.dept_name or '-' }}</td>
         <td><a href="{{ url_for('admin.application_detail', app_id=a.id) }}">{{ a|app_title }}</a></td>
@@ -33,9 +58,11 @@
         <td>{{ status_badge(a.status) }}</td>
         <td>{{ (a.submitted_at or '-')[:16] }}</td>
       </tr>
-    {% endfor %}
+      {% endfor %}
     </tbody>
+    {% endfor %}
   </table>
+  {% if group %}<p class="muted small">묶음별 건수·금액은 이 페이지에 보이는 신청만 셉니다.</p>{% endif %}
   {% else %}<p class="muted">조건에 맞는 신청이 없습니다.</p>{% endif %}
   {{ pagination(pager) }}
 </section>

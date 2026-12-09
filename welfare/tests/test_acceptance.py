@@ -52,6 +52,7 @@ class Base(unittest.TestCase):
             "DATABASE": self.tmp / "test.db",
             "UPLOAD_DIR": self.tmp / "uploads",
             "SUPABASE_URL": None,  # 증빙 파일은 항상 임시 폴더에
+            "FAQ_AI_DISABLED": True,  # 테스트에서 외부 AI를 부르지 않는다
         }
         if PG_URL:
             reset_pg_schema()
@@ -490,6 +491,31 @@ class CompanyTest(Base):
             for table in ("department", "user", "event_policy"):
                 self.assertEqual(conn.execute(f"SELECT COUNT(*) FROM {table} WHERE company_id IS NULL")
                                  .fetchone()[0], 0, table)
+
+    def test_application_list_views(self):
+        a, _ = self.employee_client("A001", "이트너스직원")
+        self.apply_event(a, policy_id=1, event_date=date.today() - timedelta(days=3))
+        first = self.last_app_id()
+        self.apply_event(a, policy_id=6, beneficiary=self.member_of(self._uids[id(a)], "PARENT"))
+        second = self.last_app_id()
+        _, sam_dept, sam_pol = self.add_company("삼트너스")
+        b, _ = self.employee_client("B001", "삼트너스직원", department_id=sam_dept)
+        self.apply_event(b, policy_id=sam_pol)
+
+        html = self.admin.get("/admin/applications").get_data(as_text=True)     # 지금 탭(삼트너스)만
+        self.assertIn("B001</span>", html)
+        self.assertNotIn("A001</span>", html)
+
+        html = self.admin.get("/admin/applications?group=company").get_data(as_text=True)  # 고객사별 묶음
+        self.assertIn("group-row", html)
+        self.assertLess(html.index('colspan="9">삼트너스'), html.index('colspan="9">이트너스'))
+        self.assertIn("A001</span>", html)
+
+        html = self.admin.get("/admin/applications?scope=all&sort=recent").get_data(as_text=True)
+        self.assertLess(html.index(f"<td>{second}</td>"), html.index(f"<td>{first}</td>"))
+        html = self.admin.get("/admin/applications?scope=all&sort=submitted").get_data(as_text=True)
+        self.assertLess(html.index(f"<td>{first}</td>"), html.index(f"<td>{second}</td>"))
+        self.assertEqual(self.admin.get("/admin/applications?sort=x&group=y").status_code, 200)
 
     def test_admin_tabs_split_by_company(self):
         a, _ = self.employee_client("A001", "이트너스직원")
@@ -1028,3 +1054,43 @@ class EvidenceTest(Base):
         self.assertIsNone(rf["preview_path"])
         self.assertIn("담당자가 파일을 삭제했습니다", c.get(f"/apply/{app_id}").get_data(as_text=True))
         self.assertIn("FILE_PURGE", self.audit_actions())
+
+
+class FaqTest(Base):
+    """하단 자주 묻는 질문: 키워드 FAQ가 기본, AI는 개인정보를 가린 질문과 규정표만 받는다."""
+
+    def ask(self, client, q):
+        return client.post("/faq/ask", json={"question": q}, headers={"X-CSRF-Token": self.token(client)})
+
+    def test_keyword_answer_without_ai(self):
+        client = self.app.test_client()          # 로그인 전에도 FAQ는 쓸 수 있다
+        client.get("/login")
+        data = self.ask(client, "주민등록번호 가려야 하나요?").get_json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["source"], "faq")
+        self.assertIn("뒷자리", data["answer"])
+        self.assertIn("faq-bot", client.get("/login").get_data(as_text=True))
+        self.assertFalse(client.get("/faq/suggest").get_json()["ai"])
+
+    def test_csrf_required(self):
+        client = self.app.test_client()
+        self.assertEqual(client.post("/faq/ask", json={"question": "결혼"}).status_code, 400)
+
+    def test_ai_gets_masked_question_and_rules_only(self):
+        from welfare import faq
+        client, _ = self.employee_client("F001", "홍길동")
+        sent = {}
+
+        def fake(question, company_id):
+            sent["q"], sent["rules"] = question, faq._rules_text(company_id)
+            return "규정표 기준 답변"
+        orig = faq.ai_enabled, faq.ai_answer
+        faq.ai_enabled, faq.ai_answer = (lambda: True), fake
+        try:
+            data = self.ask(client, "제 번호 900101-1234567 인데 결혼 축하금 얼마예요?").get_json()
+        finally:
+            faq.ai_enabled, faq.ai_answer = orig
+        self.assertEqual((data["source"], data["answer"], data["masked"]), ("ai", "규정표 기준 답변", True))
+        self.assertNotIn("1234567", sent["q"])
+        self.assertIn("결혼", sent["rules"])
+        self.assertNotIn("홍길동", sent["q"] + sent["rules"])

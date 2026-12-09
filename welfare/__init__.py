@@ -57,8 +57,9 @@ def create_app(overrides=None):
     init_db(app)
     init_security(app)
 
-    from . import admin, auth, employee
+    from . import admin, auth, employee, faq
     app.register_blueprint(auth.bp)
+    app.register_blueprint(faq.bp)
     app.register_blueprint(employee.bp)
     app.register_blueprint(admin.bp)
 
@@ -67,6 +68,9 @@ def create_app(overrides=None):
         STATUS_LABELS=S.STATUS_LABELS, TYPE_LABELS=S.TYPE_LABELS, TX_LABELS=S.TX_LABELS,
         ROLE_LABELS=S.ROLE_LABELS, page_url=S.page_url,
     )
+    static_dir = Path(app.static_folder)
+    app.jinja_env.globals["BRAND_LOGO"] = next(
+        (f for f in ("brand/etners-logo.svg", "brand/etners-logo.png") if (static_dir / f).exists()), None)
     app.jinja_env.filters["won"] = lambda v: f"{int(v or 0):,}"
     app.jinja_env.filters["app_title"] = S.app_title
     from .family import beneficiary_label, birth_year_label

@@ -556,20 +556,46 @@ def department_delete(dept_id):
 
 
 # ================================================================ 신청 검토
+# 신청 목록 보기 방법: 정렬 키 → (이름, ORDER BY)
+APP_SORTS = {
+    "submitted": ("신청순 (먼저 낸 것부터)", "a.submitted_at ASC, a.id ASC"),
+    "recent": ("최신 신청순", "a.submitted_at DESC, a.id DESC"),
+    "event": ("경조사 발생일순", "a.event_date ASC, a.id ASC"),
+    "amount": ("금액 큰 순", "a.amount DESC, a.id ASC"),
+}
+# 묶어 보기: 키 → (이름, 묶는 값 SQL, 행에서 묶음 이름 꺼내기)
+APP_GROUPS = {
+    "": ("묶지 않음", None, None),
+    "company": ("고객사별", "c.name", lambda r: r["company_name"] or "-"),
+    "status": ("상태별", "a.status", lambda r: S.STATUS_LABELS[r["status"]]),
+    "category": ("경조 구분별", "p.category", lambda r: r["category"] or "-"),
+    "dept": ("부서별", "d.name", lambda r: r["dept_name"] or "-"),
+}
+
+
 @bp.route("/applications")
 def applications():
     status = request.args.get("status", "pending")
     dept = S.parse_int(request.args.get("dept"))
     date_from = request.args.get("from", "")
     date_to = request.args.get("to", "")
-    sql = S.APP_SELECT + " WHERE a.status != 'DRAFT' AND a.app_type='EVENT' AND u.company_id=?"
-    params = [_cid()]
+    sort = request.args.get("sort", "submitted")
+    sort = sort if sort in APP_SORTS else "submitted"
+    group = request.args.get("group", "")
+    group = group if group in APP_GROUPS else ""
+    # 범위: 지금 탭의 고객사만, 또는 모든 고객사 (고객사별로 묶으면 자동으로 전체)
+    scope = "all" if request.args.get("scope") == "all" or group == "company" else "company"
+    sql = S.APP_SELECT + " WHERE a.status != 'DRAFT' AND a.app_type='EVENT'"
+    params = []
+    if scope == "company":
+        sql += " AND u.company_id=?"
+        params.append(_cid())
     if status == "pending":
         sql += " AND a.status IN ('SUBMITTED','REVIEWING')"
     elif status in S.STATUS_LABELS:
         sql += " AND a.status=?"
         params.append(status)
-    if dept:
+    if dept and scope == "company":
         sql += " AND u.department_id=?"
         params.append(dept)
     if S.parse_date(date_from):
@@ -578,11 +604,19 @@ def applications():
     if S.parse_date(date_to):
         sql += " AND substr(a.submitted_at,1,10) <= ?"
         params.append(date_to)
-    sql += " ORDER BY a.submitted_at ASC, a.id ASC"
+    group_sql = APP_GROUPS[group][1]
+    sql += " ORDER BY " + (f"{group_sql} ASC, " if group_sql else "") + APP_SORTS[sort][1]
     rows, pager = S.paginate(get_db(), sql, params)
-    return render_template("admin/applications.html", rows=rows, pager=pager, status=status,
-                           dept=dept, date_from=date_from, date_to=date_to,
-                           departments=_departments())
+    groups = []
+    label_of = APP_GROUPS[group][2]
+    for r in rows:
+        name = label_of(r) if label_of else ""
+        if not groups or groups[-1][0] != name:
+            groups.append((name, []))
+        groups[-1][1].append(r)
+    return render_template("admin/applications.html", rows=rows, groups=groups, pager=pager, status=status,
+                           dept=dept, date_from=date_from, date_to=date_to, sort=sort, group=group, scope=scope,
+                           sorts=APP_SORTS, group_options=APP_GROUPS, departments=_departments())
 
 
 def _event_usage_for(db, row):
