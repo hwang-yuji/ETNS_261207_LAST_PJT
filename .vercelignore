@@ -1,0 +1,12 @@
+.venv
+.claude
+.env*
+/todo.db
+/todo-local
+/supabase
+welfare/instance
+welfare/uploads
+welfare/backups
+welfare/tests
+/scripts
+**/__pycache__

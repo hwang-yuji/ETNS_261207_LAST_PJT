@@ -2,19 +2,42 @@
 {% from "_macros.html" import csrf %}
 {% block title %}{{ '관리자 로그인' if portal == 'ADMIN' else '직원 로그인' }}{% endblock %}
 {% block content %}
-<section class="card login {{ 'login-admin' if portal == 'ADMIN' else '' }}">
-  <h1>{{ '관리자 로그인' if portal == 'ADMIN' else '직원 로그인' }}</h1>
-  <form method="post">
-    {{ csrf() }}
-    <label>사번<input name="emp_no" value="{{ emp_no or '' }}" required autofocus autocomplete="username"></label>
-    <label>비밀번호<input type="password" name="password" required autocomplete="current-password"></label>
-    <button class="btn primary full">로그인</button>
-  </form>
-  <p class="muted small">처음 로그인하는 경우 초기 비밀번호로 로그인한 뒤 새 비밀번호로 바꿔야 합니다.
-     비밀번호를 잊었다면 관리자에게 초기화를 요청하세요.</p>
-  <p class="small">
-    {% if portal == 'ADMIN' %}<a href="{{ url_for('auth.login') }}">직원 로그인으로 이동</a>
-    {% else %}<a href="{{ url_for('auth.admin_login') }}">관리자 로그인</a>{% endif %}
-  </p>
-</section>
+<div class="login-shell {{ 'login-admin' if portal == 'ADMIN' else '' }}">
+  <aside class="login-hero">
+    {% if portal == 'ADMIN' %}
+    <span class="eyebrow">ADMIN</span>
+    <h2>신청 검토와 지급을<br>한곳에서 관리하세요</h2>
+    <p>여러 회사의 경조사 신청을 회사별로 검토하고 승인·반송합니다.</p>
+    <ul>
+      <li>지원 대상과 중복 수혜 확인</li>
+      <li>개인별 잔여 한도 자동 계산</li>
+      <li>회사별 탭으로 나눠 관리</li>
+    </ul>
+    {% else %}
+    <span class="eyebrow">임직원 경조사</span>
+    <h2>기쁜 일도, 슬픈 일도<br>회사가 함께합니다</h2>
+    <p>경조사 지원금을 온라인으로 신청하세요.</p>
+    <ul>
+      <li>결혼·출산·조의·회갑 경조사 신청</li>
+      <li>남은 지원 한도 바로 확인</li>
+      <li>처리 결과 알림</li>
+    </ul>
+    {% endif %}
+  </aside>
+  <section class="card login">
+    <h1>{{ '관리자 로그인' if portal == 'ADMIN' else '직원 로그인' }}</h1>
+    <form method="post">
+      {{ csrf() }}
+      <label>사번<input name="emp_no" value="{{ emp_no or '' }}" required autofocus autocomplete="username" placeholder="사번을 입력하세요"></label>
+      <label>비밀번호<input type="password" name="password" required autocomplete="current-password" placeholder="비밀번호를 입력하세요"></label>
+      <button class="btn primary full">로그인</button>
+    </form>
+    <p class="muted small">처음 로그인하는 경우 초기 비밀번호로 로그인한 뒤 새 비밀번호로 바꿔야 합니다.
+       비밀번호를 잊었다면 관리자에게 초기화를 요청하세요.</p>
+    <p class="small">
+      {% if portal == 'ADMIN' %}<a href="{{ url_for('auth.login') }}">직원 로그인으로 이동</a>
+      {% else %}<a href="{{ url_for('auth.admin_login') }}">관리자 로그인 →</a>{% endif %}
+    </p>
+  </section>
+</div>
 {% endblock %}

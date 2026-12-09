@@ -11,13 +11,10 @@
   <section class="card">
     <h2>신청 내용</h2>
     <dl class="kv">
-      <dt>신청자</dt><dd>{{ app.user_name }} ({{ app.emp_no }}) · {{ app.dept_name or '-' }}</dd>
+      <dt>신청자</dt><dd>{{ app.user_name }} ({{ app.emp_no }}) · {{ app.company_name or '-' }} {{ app.dept_name or '' }}</dd>
       <dt>내용</dt><dd>{{ app|app_title }}</dd>
       <dt>{{ '발생일' if app.app_type == 'EVENT' else '사용일' }}</dt><dd>{{ app.event_date or '-' }}</dd>
-      <dt>금액</dt><dd><strong>{{ app.amount|won }}P</strong></dd>
-      {% if app.app_type == 'WELFARE' %}
-      <dt>신청자 잔액</dt><dd class="{{ 'minus' if balance < app.amount }}">{{ balance|won }}P{% if balance < app.amount %} (부족){% endif %}</dd>
-      {% endif %}
+      <dt>금액</dt><dd><strong>{{ app.amount|won }}원</strong></dd>
       {% if app.required_docs %}<dt>필수 증빙</dt><dd>{{ app.required_docs }}</dd>{% endif %}
       <dt>사유·내용</dt><dd class="pre">{{ app.reason or '-' }}</dd>
       <dt>제출일</dt><dd>{{ app.submitted_at or '-' }}</dd>
@@ -31,8 +28,8 @@
     {{ limit_box(usage, title=(usage.year ~ '년 신청자 경조사 지원 현황 (이 건 제외)') if usage.kind == 'EVENT' else '신청자 복지포인트 현황 (이 건 제외)') }}
     {% if decidable and exceeds %}
       <div class="notice notice-danger">지원 범위를 초과하여 지원할 수 없습니다. 이 건은 승인할 수 없습니다.
-        {% if usage.kind == 'EVENT' %}지원받은 금액 {{ usage.approved|won }}P + 이 건 {{ app.amount|won }}P가 총 지원가능 금액 {{ usage.limit|won }}P를 넘습니다.
-        {% else %}포인트 잔액 {{ usage.limit|won }}P가 신청 금액 {{ app.amount|won }}P보다 적습니다.{% endif %}
+        {% if usage.kind == 'EVENT' %}지원받은 금액 {{ usage.approved|won }}원 + 이 건 {{ app.amount|won }}원이 총 지원가능 금액 {{ usage.limit|won }}원을 넘습니다.
+        {% else %}복지포인트 신청은 더 이상 승인할 수 없습니다.{% endif %}
       </div>
     {% endif %}
     {% if decidable %}
@@ -41,21 +38,45 @@
         {{ csrf() }}<button class="btn">검토 시작</button>
       </form>
       {% endif %}
-      <form method="post" action="{{ url_for('admin.application_decide', app_id=app.id) }}" class="form">
+      <form method="post" action="{{ url_for('admin.application_decide', app_id=app.id) }}" class="actions">
         {{ csrf() }}
-        <label>반려·보완요청 사유 <span class="muted small">(반려·보완요청 때 필수)</span>
-          <textarea name="reason" rows="3" maxlength="1000"></textarea>
-        </label>
-        <div class="actions">
-          <button class="btn primary" name="decision" value="approve" {{ 'disabled' if exceeds }}
-                  onclick="return confirm('승인하면 포인트가 {{ '지급' if app.app_type == 'EVENT' else '차감' }}되고 되돌릴 수 없습니다. 승인할까요?')">승인</button>
-          <button class="btn" name="decision" value="supplement">보완요청</button>
-          <button class="btn danger" name="decision" value="reject">반려</button>
-        </div>
+        <button class="btn primary" name="decision" value="approve" {{ 'disabled' if exceeds }}
+                onclick="return confirm('승인하면 지원금 {{ app.amount|won }}원이 지급 내역에 반영되고 되돌릴 수 없습니다. 승인할까요?')">승인</button>
+        <button type="button" class="btn" data-open-return="supplement">반송(보완요청)</button>
+        <button type="button" class="btn danger" data-open-return="reject">반려</button>
       </form>
+
+      <dialog class="modal" id="return-modal">
+        <form method="post" action="{{ url_for('admin.application_decide', app_id=app.id) }}">
+          {{ csrf() }}
+          <input type="hidden" name="decision" value="supplement">
+          <div class="modal-head">
+            <h2 data-title-supplement="반송(보완요청) 사유 입력" data-title-reject="반려 사유 입력">반송(보완요청) 사유 입력</h2>
+            <button type="button" class="modal-x" data-close aria-label="닫기">×</button>
+          </div>
+          <p class="muted small">{{ app.user_name }} ({{ app.emp_no }}) · {{ app|app_title }} · {{ app.amount|won }}원<br>
+            입력한 사유는 신청자에게 알림과 팝업으로 그대로 보입니다.</p>
+          <label class="modal-label">사유 선택
+            <select id="reason-pick">
+              <option value="">직접 입력</option>
+              {% for name, body in return_reasons %}
+              <option value="{{ body }}">{{ name }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label class="modal-label">사유 내용 <span class="muted small">(선택한 문장을 고치거나 직접 써도 됩니다)</span>
+            <textarea name="reason" rows="5" maxlength="1000" required placeholder="반송·반려 사유를 입력하세요"></textarea>
+          </label>
+          <button type="button" class="btn small ghost" id="reason-add">+ 선택한 사유 덧붙이기</button>
+          <div class="modal-foot">
+            <button type="button" class="btn ghost" data-close>취소</button>
+            <button class="btn primary" data-submit-label-supplement="반송하기" data-submit-label-reject="반려하기">반송하기</button>
+          </div>
+        </form>
+      </dialog>
     {% else %}
       <p class="muted">{{ STATUS_LABELS[app.status] }} 상태라 처리할 수 없습니다.
-        {% if app.status == 'APPROVED' %}잘못 승인한 경우 포인트 메뉴의 수동 조정으로 바로잡으세요.{% endif %}</p>
+        </p>
     {% endif %}
 
     {% if history %}
@@ -63,15 +84,102 @@
     <ul class="plain">
       {% for h in history %}
       <li><a href="{{ url_for('admin.application_detail', app_id=h.id) }}">#{{ h.id }} {{ h|app_title }}</a>
-          {{ h.event_date or '' }} {{ h.amount|won }}P {{ status_badge(h.status) }}</li>
+          {{ h.event_date or '' }} {{ h.amount|won }}원 {{ status_badge(h.status) }}</li>
       {% endfor %}
     </ul>
     {% endif %}
   </section>
 </div>
 
+{% if draft %}
+<section class="card review-helper">
+  <div class="page-head">
+    <h2>검토 도우미 <span class="muted small">4단계 점검 · 직접 확인 {{ draft.manual }}건</span></h2>
+    <span class="draft-verdict {{ draft.decision }}">추천: {{ {'approve': '승인', 'supplement': '반송(보완요청)', 'reject': '반려'}[draft.decision] }}</span>
+  </div>
+  <table class="check-table">
+    <thead><tr><th>단계</th><th>점검 항목</th><th>결과</th><th>내용</th></tr></thead>
+    <tbody>
+    {% for c in draft.checks %}
+      <tr>
+        <td>{{ c.step }}단계</td>
+        <td>{{ c.label }}</td>
+        <td><span class="check-state {{ c.state }}">{{ {'ok': '통과', 'warn': '문제', 'manual': '직접 확인'}[c.state] }}</span></td>
+        <td>{{ c.detail }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <label class="draft-label">안내 문구 초안 <span class="muted small">(고쳐 쓸 수 있습니다)</span>
+    <textarea id="draft-text" rows="4" maxlength="1000">{{ draft.notice }}</textarea>
+  </label>
+  <p class="muted small">초안은 이 화면에서만 만들고 저장하지 않습니다. 이름·사번·주민등록번호 같은 개인정보는 넣지 않으며,
+    사유에 적힌 주민등록번호·전화번호는 저장할 때 자동으로 가립니다.</p>
+  {% if decidable %}
+  <div class="actions">
+    {% if draft.decision == 'reject' %}
+      <button type="button" class="btn danger" data-open-return="reject" data-prefill="#draft-text">이 문구로 반려</button>
+      <button type="button" class="btn" data-open-return="supplement" data-prefill="#draft-text">이 문구로 반송</button>
+    {% elif draft.decision == 'supplement' %}
+      <button type="button" class="btn primary" data-open-return="supplement" data-prefill="#draft-text">이 문구로 반송</button>
+    {% else %}
+      <span class="muted small">자동 점검에서 문제가 없습니다. '직접 확인' 항목을 본 뒤 위의 승인 버튼으로 처리하세요.</span>
+    {% endif %}
+    <button type="button" class="btn ghost" id="draft-copy">문구 복사</button>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
 <section class="card">
   <h2>증빙 서류</h2>
   {{ attachment_list(attachments, preview=true) }}
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var modal = document.getElementById('return-modal');
+  if (!modal) return;
+  var form = modal.querySelector('form'), text = form.reason, kind = form.decision;
+  var title = modal.querySelector('h2'), submit = modal.querySelector('[data-submit-label-supplement]');
+  document.querySelectorAll('[data-open-return]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var k = b.getAttribute('data-open-return');
+      kind.value = k;
+      title.textContent = title.getAttribute('data-title-' + k);
+      submit.textContent = submit.getAttribute('data-submit-label-' + k);
+      submit.className = 'btn ' + (k === 'reject' ? 'danger' : 'primary');
+      var src = b.getAttribute('data-prefill');
+      if (src) { text.value = document.querySelector(src).value.trim(); pick.value = ''; }
+      modal.showModal();
+      text.focus();
+    });
+  });
+  modal.querySelectorAll('[data-close]').forEach(function (b) {
+    b.addEventListener('click', function () { modal.close(); });
+  });
+  // 목록에서 고르면 사유 칸을 그 문장으로 채운다. 직접 쓴 내용이 있으면 지우지 않고 덧붙인다.
+  var pick = document.getElementById('reason-pick'), add = document.getElementById('reason-add');
+  var presets = Array.prototype.map.call(pick.options, function (o) { return o.value; }).filter(Boolean);
+  function fill(append) {
+    var r = pick.value, cur = text.value.trim();
+    if (!r) { text.focus(); return; }
+    if (cur.indexOf(r) !== -1) return;
+    text.value = (append || (cur && presets.indexOf(cur) === -1)) && cur ? cur + '\n' + r : r;
+    text.focus();
+  }
+  pick.addEventListener('change', function () { fill(false); });
+  add.addEventListener('click', function () { fill(true); });
+  modal.addEventListener('close', function () { pick.value = ''; });
+  var copy = document.getElementById('draft-copy');
+  if (copy) copy.addEventListener('click', function () {
+    navigator.clipboard.writeText(document.getElementById('draft-text').value).then(function () {
+      copy.textContent = '복사했습니다';
+      setTimeout(function () { copy.textContent = '문구 복사'; }, 1500);
+    });
+  });
+})();
+</script>
 {% endblock %}

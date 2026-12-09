@@ -2,16 +2,16 @@
 {% from "_macros.html" import status_badge, csrf %}
 {% block title %}관리자 대시보드{% endblock %}
 {% block content %}
-<h1>관리자 대시보드</h1>
+<h1>{{ g.company.name }} 대시보드</h1>
 <div class="stats">
   <a class="stat" href="{{ url_for('admin.applications') }}"><span>검토 대기</span><strong>{{ stats.pending }}건</strong></a>
   <a class="stat" href="{{ url_for('admin.applications', status='SUPPLEMENT') }}"><span>보완요청 중</span><strong>{{ stats.supplement }}건</strong></a>
-  <div class="stat"><span>이번 달 경조사 지급</span><strong>{{ stats.event_pay|won }}P</strong></div>
-  <div class="stat"><span>이번 달 복지포인트 사용</span><strong>{{ stats.welfare_use|won }}P</strong></div>
+  <div class="stat"><span>이번 달 경조사 지급</span><strong>{{ stats.event_pay|won }}원</strong></div>
+  <a class="stat" href="{{ url_for('admin.policies') }}"><span>1인당 연간 한도</span><strong>{{ event_limit|won }}원</strong></a>
   <a class="stat" href="{{ url_for('admin.users') }}"><span>재직 직원</span><strong>{{ stats.employees }}명</strong></a>
 </div>
 
-<div class="grid2">
+<div class="grid2 grid-main">
   <section class="card">
     <h2>오래 기다린 신청</h2>
     {% if pending %}

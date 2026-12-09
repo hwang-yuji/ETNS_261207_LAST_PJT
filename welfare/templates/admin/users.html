@@ -3,7 +3,7 @@
 {% block title %}조직원 관리{% endblock %}
 {% block content %}
 <div class="page-head">
-  <h1>조직원 관리</h1>
+  <h1>조직원 관리 <span class="muted small">{{ g.company.name }}</span></h1>
   <a class="btn primary" href="{{ url_for('admin.user_new') }}">+ 조직원 등록</a>
 </div>
 

@@ -8,14 +8,14 @@
 {% set pct = ((used / u.limit * 100) if u.limit else 100)|round(0, 'floor')|int %}
 <div class="limit {{ 'limit-empty' if u.remaining <= 0 else '' }}" data-remaining="{{ u.remaining }}">
   <div class="limit-head">
-    <strong>{{ title or (u.year ~ '년 경조사 지원 현황' if is_event else '복지포인트 지원 현황') }}</strong>
-    <span class="muted small">{{ '직원 1인당 연간 한도' if is_event else '포인트 잔액 기준' }}</span>
+    <strong>{{ title or (u.year ~ '년 경조사 지원 현황' if is_event else '복지포인트 현황') }}</strong>
+    <span class="muted small">{{ '직원 1인당 연간 한도' if is_event else '잔액 기준' }}</span>
   </div>
   <dl class="limit-grid">
-    <div><dt>총 지원가능 금액</dt><dd>{{ u.limit|won }}P</dd></div>
-    <div><dt>{{ '지원받은 금액' if is_event else '올해 사용 금액' }}</dt><dd>{{ u.approved|won }}P</dd></div>
-    <div><dt>심사 중</dt><dd>{{ u.pending|won }}P</dd></div>
-    <div class="remain"><dt>남은 금액</dt><dd>{{ u.remaining|won }}P</dd></div>
+    <div><dt>총 지원가능 금액</dt><dd>{{ u.limit|won }}원</dd></div>
+    <div><dt>{{ '지원받은 금액' if is_event else '올해 사용 금액' }}</dt><dd>{{ u.approved|won }}원</dd></div>
+    <div><dt>심사 중</dt><dd>{{ u.pending|won }}원</dd></div>
+    <div class="remain"><dt>남은 금액</dt><dd>{{ u.remaining|won }}원</dd></div>
   </dl>
   <div class="bar"><span style="width: {{ [pct, 100]|min }}%"></span></div>
   {% if u.remaining <= 0 %}<p class="limit-msg">남은 금액이 없어 더 이상 지원할 수 없습니다.</p>{% endif %}

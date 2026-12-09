@@ -2,7 +2,7 @@
 {% from "_macros.html" import csrf %}
 {% block title %}부서 관리{% endblock %}
 {% block content %}
-<h1>부서 관리</h1>
+<h1>부서 관리 <span class="muted small">{{ g.company.name }}</span></h1>
 <form method="post" class="card filters">
   {{ csrf() }}
   <input name="name" placeholder="새 부서명" required>

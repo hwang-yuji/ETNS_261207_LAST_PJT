@@ -2,9 +2,10 @@
 import math
 import uuid
 from datetime import date
-from pathlib import Path
 
 from flask import current_app, request, url_for
+
+from . import storage
 
 STATUS_LABELS = {
     "DRAFT": "임시저장",
@@ -32,12 +33,13 @@ OVER_LIMIT = "지원 범위를 초과하여 지원할 수 없습니다."
 
 APP_SELECT = """
 SELECT a.*, p.category, p.target, p.required_docs,
-       u.emp_no, u.name AS user_name, d.name AS dept_name,
+       u.emp_no, u.name AS user_name, u.company_id, d.name AS dept_name, c.name AS company_name,
        r.name AS reviewer_name
 FROM application a
 LEFT JOIN event_policy p ON p.id = a.policy_id
 JOIN user u ON u.id = a.user_id
 LEFT JOIN department d ON d.id = u.department_id
+LEFT JOIN company c ON c.id = u.company_id
 LEFT JOIN user r ON r.id = a.reviewer_id
 """
 
@@ -78,18 +80,33 @@ def set_setting(db, key, value):
         (key, str(value)))
 
 
-def event_limit(db):
-    return parse_int(get_setting(db, "EVENT_ANNUAL_LIMIT"), current_app.config["DEFAULT_EVENT_ANNUAL_LIMIT"])
+def limit_key(company_id):
+    return f"EVENT_ANNUAL_LIMIT:{company_id}"
+
+
+def event_limit(db, company_id):
+    """회사별 직원 1인당 연간 경조사 총 지원가능 금액. 회사 설정이 없으면 공통 설정 → 기본값."""
+    value = get_setting(db, limit_key(company_id)) or get_setting(db, "EVENT_ANNUAL_LIMIT")
+    return parse_int(value, current_app.config["DEFAULT_EVENT_ANNUAL_LIMIT"])
+
+
+def user_company(db, user_id):
+    row = db.execute("SELECT company_id FROM user WHERE id=?", (user_id,)).fetchone()
+    return row["company_id"] if row else None
+
+
+def companies(db):
+    return db.execute("SELECT * FROM company ORDER BY id").fetchall()
 
 
 def event_usage(db, user_id, year, exclude_app_id=0):
-    """경조사: 발생일 연도 기준 총 지원가능 / 지원받은 / 심사 중 / 남은 금액."""
+    """경조사: 발생일 연도 기준 총 지원가능 / 지원받은 / 심사 중 / 남은 금액. (한도는 소속 회사 기준)"""
     row = db.execute(
         f"""SELECT COALESCE(SUM(CASE WHEN status='APPROVED' THEN amount END),0) AS approved,
                    COALESCE(SUM(CASE WHEN status IN {PENDING_STATUSES} THEN amount END),0) AS pending
             FROM application WHERE user_id=? AND app_type='EVENT' AND substr(event_date,1,4)=? AND id != ?""",
         (user_id, str(year), exclude_app_id or 0)).fetchone()
-    limit = event_limit(db)
+    limit = event_limit(db, user_company(db, user_id))
     return {"kind": "EVENT", "year": int(year), "limit": limit, "approved": row["approved"],
             "pending": row["pending"], "remaining": max(0, limit - row["approved"] - row["pending"])}
 
@@ -111,9 +128,9 @@ def welfare_usage(db, user_id, exclude_app_id=0):
 
 def over_limit_message(usage, amount):
     if usage["kind"] == "EVENT":
-        return (f"{OVER_LIMIT} {usage['year']}년 경조사 총 지원가능 금액 {usage['limit']:,}P 중 "
-                f"지원받은 금액 {usage['approved']:,}P, 심사 중 {usage['pending']:,}P로 "
-                f"남은 금액은 {usage['remaining']:,}P입니다. (신청 금액 {amount:,}P)")
+        return (f"{OVER_LIMIT} {usage['year']}년 경조사 총 지원가능 금액 {usage['limit']:,}원 중 "
+                f"지원받은 금액 {usage['approved']:,}원, 심사 중 {usage['pending']:,}원으로 "
+                f"남은 금액은 {usage['remaining']:,}원입니다. (신청 금액 {amount:,}원)")
     return (f"{OVER_LIMIT} 복지포인트 잔액 {usage['limit']:,}P 중 심사 중인 사용 신청 {usage['pending']:,}P를 빼면 "
             f"남은 금액은 {usage['remaining']:,}P입니다. (신청 금액 {amount:,}P)")
 
@@ -165,32 +182,24 @@ def read_uploads(files):
 
 
 def save_uploads(db, application_id, items):
-    root = Path(current_app.config["UPLOAD_DIR"])
-    rel_dir = Path(str(date.today().year)) / str(application_id)
-    (root / rel_dir).mkdir(parents=True, exist_ok=True)
+    rel_dir = f"{date.today().year}/{application_id}"
     for it in items:
-        filename = f"{uuid.uuid4().hex}.{it['ext']}"
-        (root / rel_dir / filename).write_bytes(it["data"])
+        rel_path = f"{rel_dir}/{uuid.uuid4().hex}.{it['ext']}"
+        storage.save(rel_path, it["data"], _MIME[it["ext"]])
         db.execute(
             """INSERT INTO attachment (application_id, original_name, stored_path, mime_type, size_bytes)
                VALUES (?,?,?,?,?)""",
-            (application_id, it["name"], (rel_dir / filename).as_posix(), _MIME[it["ext"]], len(it["data"])),
+            (application_id, it["name"], rel_path, _MIME[it["ext"]], len(it["data"])),
         )
 
 
-def attachment_path(row):
-    root = Path(current_app.config["UPLOAD_DIR"]).resolve()
-    path = (root / row["stored_path"]).resolve()
-    if root not in path.parents:
-        raise FileNotFoundError(row["stored_path"])
-    return path
+def read_attachment(row):
+    """증빙 파일 내용(bytes). 없으면 FileNotFoundError."""
+    return storage.read(row["stored_path"])
 
 
 def delete_attachment_file(row):
-    try:
-        attachment_path(row).unlink(missing_ok=True)
-    except FileNotFoundError:
-        pass
+    storage.delete(row["stored_path"])
 
 
 # ---------------------------------------------------------------- 공통
@@ -200,7 +209,7 @@ def paginate(db, sql, params, page=None):
         page = int(page or request.args.get("page", 1))
     except ValueError:
         page = 1
-    total = db.execute(f"SELECT COUNT(*) FROM ({sql})", params).fetchone()[0]
+    total = db.execute(f"SELECT COUNT(*) FROM ({sql}) AS sub", params).fetchone()[0]
     pages = max(1, math.ceil(total / per))
     page = min(max(1, page), pages)
     rows = db.execute(f"{sql} LIMIT ? OFFSET ?", [*params, per, (page - 1) * per]).fetchall()

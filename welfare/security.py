@@ -27,8 +27,9 @@ def load_user():
     if uid is None:
         return
     user = get_db().execute(
-        """SELECT u.*, d.name AS dept_name FROM user u
-           LEFT JOIN department d ON d.id = u.department_id WHERE u.id = ?""",
+        """SELECT u.*, d.name AS dept_name, c.name AS company_name FROM user u
+           LEFT JOIN department d ON d.id = u.department_id
+           LEFT JOIN company c ON c.id = u.company_id WHERE u.id = ?""",
         (uid,),
     ).fetchone()
     # 비활성화되었거나 로그인 후 역할이 바뀌면 세션을 끊는다

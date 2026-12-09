@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}신청 전 자가 점검{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>신청 전 자가 점검</h1>
+  <a class="btn primary" href="{{ url_for('employee.apply_new') }}">경조사 신청하기</a>
+</div>
+<p class="muted">반송·반려가 가장 많은 사유를 질문과 답으로 정리했습니다. 신청 전에 아래 체크리스트를 확인하면
+  다시 제출하는 일을 줄일 수 있습니다.</p>
+
+<section class="card">
+  <h2>자가 점검 체크리스트</h2>
+  <p class="muted small">체크한 내용은 저장하지 않습니다. 신청 화면에서도 같은 항목을 확인합니다.</p>
+  <ul class="self-check">
+    {% for item in items %}
+    <li><label><input type="checkbox"> {{ item.check }}</label></li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section class="card">
+  <h2>자주 묻는 질문 · 주요 반송·반려 사유</h2>
+  <div class="faq">
+    {% for item in items %}
+    <details {{ 'open' if loop.first }}>
+      <summary><span class="faq-tag">{{ item.title }}</span> Q. {{ item.q }}</summary>
+      <p>A. {{ item.a }}</p>
+    </details>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="card">
+  <h2>개인정보 보호</h2>
+  <div class="faq">
+    {% for q, a in privacy %}
+    <details>
+      <summary>Q. {{ q }}</summary>
+      <p>A. {{ a }}</p>
+    </details>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

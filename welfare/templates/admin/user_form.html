@@ -2,7 +2,7 @@
 {% from "_macros.html" import csrf %}
 {% block title %}{{ '조직원 등록' if is_new else '조직원 수정' }}{% endblock %}
 {% block content %}
-<h1>{{ '조직원 등록' if is_new else '조직원 수정' }}</h1>
+<h1>{{ '조직원 등록' if is_new else '조직원 수정' }} <span class="muted small">{{ g.company.name }}</span></h1>
 <form method="post" class="card form">
   {{ csrf() }}
   <div class="grid2">

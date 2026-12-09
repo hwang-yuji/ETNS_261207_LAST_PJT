@@ -1,7 +1,8 @@
-"""경조사·복지포인트 관리 시스템 (Flask + SQLite)."""
+"""경조사·복지포인트 관리 시스템 (Flask + SQLite / Supabase)."""
 import logging
 import os
 import secrets
+import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -38,9 +39,19 @@ def create_app(overrides=None):
     if overrides:
         app.config.update(overrides)
 
-    Path(app.config["INSTANCE_DIR"]).mkdir(parents=True, exist_ok=True)
-    Path(app.config["UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
+    # 날짜·시각은 한국 시간 기준 (Vercel 서버는 UTC로 동작)
+    if hasattr(time, "tzset"):
+        os.environ["TZ"] = "Asia/Seoul"
+        time.tzset()
+
+    # Vercel처럼 파일을 쓸 수 없는 서버: DB는 Supabase, 비밀키는 환경변수, 로그는 표준 출력
+    serverless = bool(os.environ.get("VERCEL"))
+    if not serverless:
+        Path(app.config["INSTANCE_DIR"]).mkdir(parents=True, exist_ok=True)
+        Path(app.config["UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
     if not app.config.get("SECRET_KEY"):
+        if serverless and not os.environ.get("WELFARE_SECRET_KEY"):
+            raise RuntimeError("환경변수 WELFARE_SECRET_KEY가 필요합니다.")
         app.config["SECRET_KEY"] = _load_secret_key(app.config["INSTANCE_DIR"])
 
     init_db(app)
@@ -68,9 +79,9 @@ def create_app(overrides=None):
         unread = db.execute("SELECT COUNT(*) FROM notification WHERE user_id=? AND is_read=0",
                             (user["id"],)).fetchone()[0]
         pending = 0
-        if user["role"] == "ADMIN":
-            pending = db.execute(
-                "SELECT COUNT(*) FROM application WHERE status IN ('SUBMITTED','REVIEWING')").fetchone()[0]
+        company = getattr(g, "company", None)       # 관리자 화면에서 고른 회사
+        if user["role"] == "ADMIN" and company is not None:
+            pending = g.company_pending.get(company["id"], 0)
         return {"unread_count": unread, "pending_count": pending}
 
     def handle_error(err):
@@ -83,8 +94,11 @@ def create_app(overrides=None):
         app.register_error_handler(code, handle_error)
 
     if not app.testing:
-        handler = RotatingFileHandler(Path(app.config["INSTANCE_DIR"]) / "app.log",
-                                      maxBytes=1_000_000, backupCount=5, encoding="utf-8")
+        if serverless:
+            handler = logging.StreamHandler()
+        else:
+            handler = RotatingFileHandler(Path(app.config["INSTANCE_DIR"]) / "app.log",
+                                          maxBytes=1_000_000, backupCount=5, encoding="utf-8")
         handler.setLevel(logging.WARNING)
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
         app.logger.addHandler(handler)

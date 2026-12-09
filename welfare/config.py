@@ -1,7 +1,9 @@
+import os
 from datetime import timedelta
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
+ON_VERCEL = bool(os.environ.get("VERCEL"))
 
 
 class Config:
@@ -9,6 +11,15 @@ class Config:
     DATABASE = BASE_DIR / "instance" / "welfare.db"
     UPLOAD_DIR = BASE_DIR / "uploads"
     BACKUP_DIR = BASE_DIR / "backups"
+
+    # Supabase — 값이 없으면 내 PC용 SQLite 파일과 uploads/ 폴더를 씁니다.
+    DATABASE_URL = os.environ.get("DATABASE_URL")              # PostgreSQL 연결 문자열
+    SUPABASE_URL = os.environ.get("SUPABASE_URL")              # 증빙 파일 Storage
+    SUPABASE_SECRET_KEY = os.environ.get("SUPABASE_SECRET_KEY")
+    STORAGE_BUCKET = os.environ.get("WELFARE_STORAGE_BUCKET", "welfare-evidence")
+    # 공개 서버에서 관리자 계정을 처음 만들 때 쓸 초기 비밀번호 (없으면 INITIAL_PASSWORD)
+    INITIAL_ADMIN_PASSWORD = (os.environ.get("WELFARE_INITIAL_ADMIN_PASSWORD")
+                              or os.environ.get("WELFARE_ADMIN_INITIAL_PASSWORD"))
 
     # 업로드 제한
     MAX_FILE_SIZE = 10 * 1024 * 1024          # 파일당 10MB
@@ -20,6 +31,7 @@ class Config:
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     SESSION_COOKIE_NAME = "welfare_session"
+    SESSION_COOKIE_SECURE = ON_VERCEL          # Vercel은 HTTPS로만 서비스
 
     # 계정 보안
     INITIAL_PASSWORD = "12345"
