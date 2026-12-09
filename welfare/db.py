@@ -14,6 +14,8 @@ from datetime import datetime
 from flask import current_app, g
 from werkzeug.security import generate_password_hash
 
+from .regulations import join_codes, parse_target
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS company (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -56,7 +58,25 @@ CREATE TABLE IF NOT EXISTS event_policy (
     amount          INTEGER NOT NULL,
     required_docs   TEXT,
     is_active       INTEGER NOT NULL DEFAULT 1,
-    company_id      INTEGER REFERENCES company(id)
+    company_id      INTEGER REFERENCES company(id),
+    relations       TEXT,                 -- 지원 대상 관계 코드 'SELF,SPOUSE' (regulations.RELATIONS)
+    max_count       INTEGER,              -- 같은 대상자 기준 최대 지급 횟수 (없으면 제한 없음)
+    min_tenure_months INTEGER,            -- 최소 근속 개월 (없으면 조건 없음)
+    article_ref     TEXT                  -- 근거 조항 (예: 경조금 규정 제5조 2항)
+);
+
+CREATE TABLE IF NOT EXISTS regulation_doc (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    company_id      INTEGER NOT NULL REFERENCES company(id),
+    title           TEXT NOT NULL,
+    version         TEXT,
+    effective_date  DATE,
+    original_name   TEXT NOT NULL,
+    stored_path     TEXT NOT NULL,
+    size_bytes      INTEGER,
+    uploaded_by     INTEGER REFERENCES user(id),
+    is_current      INTEGER NOT NULL DEFAULT 1,
+    uploaded_at     DATETIME DEFAULT (datetime('now','localtime'))
 );
 
 CREATE TABLE IF NOT EXISTS application (
@@ -130,6 +150,7 @@ CREATE INDEX IF NOT EXISTS idx_app_status  ON application(status);
 CREATE INDEX IF NOT EXISTS idx_ledger_user ON point_ledger(user_id);
 CREATE INDEX IF NOT EXISTS idx_att_app     ON attachment(application_id);
 CREATE INDEX IF NOT EXISTS idx_noti_user   ON notification(user_id, is_read);
+CREATE INDEX IF NOT EXISTS idx_regdoc_company ON regulation_doc(company_id, is_current);
 """
 
 DEFAULT_COMPANY = "이트너스"
@@ -332,6 +353,11 @@ def _migrate_sqlite(conn):
             ALTER TABLE department_new RENAME TO department;
         """)
         conn.execute("PRAGMA foreign_keys = ON")
+    # 규정표: 관계 코드·조건·근거 조항
+    for col, typ in (("relations", "TEXT"), ("max_count", "INTEGER"),
+                     ("min_tenure_months", "INTEGER"), ("article_ref", "TEXT")):
+        if col not in cols("event_policy"):
+            conn.execute(f"ALTER TABLE event_policy ADD COLUMN {col} {typ}")
     conn.executescript("""
         CREATE INDEX IF NOT EXISTS idx_user_company   ON user(company_id);
         CREATE INDEX IF NOT EXISTS idx_policy_company ON event_policy(company_id);
@@ -344,8 +370,9 @@ def seed_company(conn, name):
     conn.executemany("INSERT INTO department (company_id, name) VALUES (?,?)",
                      [(cid, n) for n in DEFAULT_DEPARTMENTS])
     conn.executemany(
-        "INSERT INTO event_policy (company_id, category, target, amount, required_docs) VALUES (?,?,?,?,?)",
-        [(cid, *p) for p in DEFAULT_POLICIES])
+        """INSERT INTO event_policy (company_id, category, target, amount, required_docs, relations)
+           VALUES (?,?,?,?,?,?)""",
+        [(cid, *p, join_codes(parse_target(p[1]))) for p in DEFAULT_POLICIES])
     return cid
 
 
@@ -366,6 +393,10 @@ def init_db(app):
         first = conn.execute("SELECT MIN(id) FROM company").fetchone()[0]
         for table in ("department", "user", "event_policy"):
             conn.execute(f"UPDATE {table} SET company_id=? WHERE company_id IS NULL", (first,))
+        # 관계 코드가 없는 예전 기준은 '대상' 문자열에서 옮겨 온다
+        for p in conn.execute("SELECT id, target FROM event_policy WHERE relations IS NULL").fetchall():
+            conn.execute("UPDATE event_policy SET relations=? WHERE id=?",
+                         (join_codes(parse_target(p["target"])), p["id"]))
         conn.execute("INSERT INTO setting (key, value) VALUES ('EVENT_ANNUAL_LIMIT', ?) "
                      "ON CONFLICT(key) DO NOTHING",
                      (str(cfg["DEFAULT_EVENT_ANNUAL_LIMIT"]),))

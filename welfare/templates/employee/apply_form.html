@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf, attachment_list, status_badge, limit_box %}
+{% from "_macros.html" import csrf, attachment_list, status_badge, limit_box, rule_table %}
 {% block title %}{{ '신청서 수정' if app else '경조사 신청하기' }}{% endblock %}
 {% block content %}
 <h1>{{ '신청서 수정 (신청번호 ' ~ app.id ~ ')' if app else '경조사 신청하기' }} {% if app %}{{ status_badge(app.status) }}{% endif %}</h1>
@@ -15,12 +15,21 @@
   <input type="hidden" name="app_type" value="EVENT">
 
   {{ limit_box(event_usage) }}
+  <details class="rule-box">
+    <summary>우리 회사 경조사 규정 보기 <span class="muted small">(지원 대상 관계·조건·근거 조항)</span></summary>
+    {% if regulation_doc %}
+    <p class="small">규정 원문: <a href="{{ url_for('employee.regulation_doc', doc_id=regulation_doc.id) }}" target="_blank" rel="noopener">{{ regulation_doc.title }} ↗</a></p>
+    {% endif %}
+    {{ rule_table(policies) }}
+    <p class="muted small">표에 없는 관계는 지원 대상이 아닙니다. 같은 대상자에 대해 이미 지원받은 경조사는 다시 신청할 수 없습니다.</p>
+  </details>
   <label>경조사 구분
     <select name="policy_id" id="policy">
       <option value="">선택하세요</option>
       {% for p in policies %}
       <option value="{{ p.id }}" data-amount="{{ p.amount }}" data-docs="{{ p.required_docs or '' }}"
-        {{ 'selected' if form.policy_id == p.id }}>{{ p.category }} - {{ p.target }} ({{ p.amount|won }}원)</option>
+        data-cond="{{ p.conditions|join(', ') }}" data-article="{{ p.article_ref or '' }}"
+        {{ 'selected' if form.policy_id == p.id }}>{{ p.category }} - {{ p.relation_label }} ({{ p.amount|won }}원)</option>
       {% endfor %}
     </select>
   </label>
@@ -69,7 +78,9 @@
   function sync() {
     const opt = policy.selectedOptions[0];
     info.textContent = opt && opt.value
-      ? '지원 금액: ' + Number(opt.dataset.amount).toLocaleString() + '원 · 필수 증빙: ' + (opt.dataset.docs || '-')
+      ? '지원 금액: ' + Number(opt.dataset.amount).toLocaleString() + '원 · 필수 증빙: ' + (opt.dataset.docs || '-') +
+        (opt.dataset.cond ? ' · 조건: ' + opt.dataset.cond : '') +
+        (opt.dataset.article ? ' · 근거: ' + opt.dataset.article : '')
       : '';
     // 남은 금액을 넘으면 미리 안내하고 제출 버튼을 막는다 (최종 판단은 서버가 한다)
     const box = form.querySelector('.limit');

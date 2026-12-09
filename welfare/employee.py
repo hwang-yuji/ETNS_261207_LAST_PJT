@@ -4,6 +4,8 @@ from datetime import date
 from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, send_file, url_for
 
 from . import guide as G
+from . import regulations as R
+from . import storage
 from . import services as S
 from .db import get_db, now_str
 from .security import audit, employee_required, login_required
@@ -43,14 +45,12 @@ def notifications_read():
 # ---------------------------------------------------------------- 신청서 작성/수정
 def _form_page(form, app_row=None, attachments=(), status=200):
     db = get_db()
-    policies = db.execute(
-        "SELECT * FROM event_policy WHERE is_active=1 AND company_id=? ORDER BY category, id",
-        (g.user["company_id"],)).fetchall()
+    policies = R.active_rules(db, g.user["company_id"])
     exclude = app_row["id"] if app_row else 0
     ev = S.parse_date(form.get("event_date"))
     return render_template(
         "employee/apply_form.html", form=form, app=app_row, attachments=attachments,
-        policies=policies,
+        policies=policies, regulation_doc=R.current_doc(db, g.user["company_id"]),
         event_usage=S.event_usage(db, g.user["id"], (ev or date.today()).year, exclude),
         deadline_days=current_app.config["EVENT_DEADLINE_DAYS"],
         max_files=current_app.config["MAX_FILES_PER_APP"],
@@ -299,3 +299,31 @@ def download(att_id):
         abort(404)
     return send_file(io.BytesIO(data), mimetype=att["mime_type"], download_name=att["original_name"],
                      as_attachment=request.args.get("dl") == "1", max_age=0)
+
+
+# ---------------------------------------------------------------- 회사 규정 (보기 전용)
+@bp.route("/regulations")
+@employee_required
+def regulations():
+    """우리 회사 경조사 규정표와 규정 원문."""
+    db = get_db()
+    cid = g.user["company_id"]
+    return render_template("employee/regulations.html", rules=R.active_rules(db, cid),
+                           doc=R.current_doc(db, cid))
+
+
+@bp.route("/regulations/doc/<int:doc_id>")
+@login_required
+def regulation_doc(doc_id):
+    """규정 원문 PDF를 화면에서 연다. 관리자는 모든 회사, 직원은 자기 회사 것만."""
+    doc = get_db().execute("SELECT * FROM regulation_doc WHERE id=?", (doc_id,)).fetchone()
+    if doc is None:
+        abort(404)
+    if g.user["role"] != "ADMIN" and doc["company_id"] != g.user["company_id"]:
+        abort(403)
+    try:
+        data = storage.read(doc["stored_path"])
+    except FileNotFoundError:
+        abort(404)
+    return send_file(io.BytesIO(data), mimetype="application/pdf", download_name=doc["original_name"],
+                     as_attachment=False, max_age=0)

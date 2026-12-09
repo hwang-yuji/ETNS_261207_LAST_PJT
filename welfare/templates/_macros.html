@@ -64,3 +64,23 @@
 <p class="muted">첨부된 증빙이 없습니다.</p>
 {% endif %}
 {%- endmacro %}
+
+{% macro rule_table(rules) -%}
+{% if rules %}
+<table class="rule-table">
+  <thead><tr><th>구분</th><th>지원 대상</th><th>지원 금액</th><th>조건</th><th>필수 증빙</th><th>근거 조항</th></tr></thead>
+  <tbody>
+  {% for r in rules %}
+    <tr>
+      <td>{{ r.category }}</td><td>{{ r.relation_label }}</td><td>{{ r.amount|won }}원</td>
+      <td class="small">{{ r.conditions|join(', ') or '-' }}</td>
+      <td class="small">{{ r.required_docs or '-' }}</td>
+      <td class="small">{{ r.article_ref or '-' }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">등록된 규정 항목이 없습니다. 인사 담당자에게 문의하세요.</p>
+{% endif %}
+{%- endmacro %}

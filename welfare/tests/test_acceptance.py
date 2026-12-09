@@ -436,7 +436,7 @@ class RuleTest(Base):
                     "/admin/companies", "/admin/policies", "/admin/reports", "/admin/reports/export.csv",
                     "/admin/audit", "/admin/users/import/sample.csv"):
             self.assertEqual(self.admin.get(url).status_code, 200, url)
-        for url in ("/", "/apply/new", f"/apply/{app_id}", "/my/applications", "/password/change"):
+        for url in ("/", "/apply/new", f"/apply/{app_id}", "/my/applications", "/password/change", "/regulations"):
             self.assertEqual(c.get(url).status_code, 200, url)
 
 
@@ -577,3 +577,84 @@ class GuideTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RegulationTest(Base):
+    """회사별 규정: 관계 코드 규정표, 규정 원문(PDF), 직원 화면 안내."""
+
+    def test_parse_old_targets(self):
+        from welfare.regulations import join_codes, parse_target, relations_label
+        self.assertEqual(parse_target("부모·배우자"), ["PARENT", "SPOUSE"])
+        self.assertEqual(parse_target("배우자 부모"), ["SPOUSE_PARENT"])
+        self.assertEqual(parse_target("조부모·형제자매"), ["GRANDPARENT", "SIBLING"])
+        self.assertEqual(parse_target("알수없음"), [])
+        self.assertEqual(join_codes(["SPOUSE", "SELF", "XX"]), "SELF,SPOUSE")
+        self.assertEqual(relations_label("SELF,SPOUSE"), "본인·배우자")
+
+    def test_default_policies_get_relation_codes(self):
+        with self.db() as conn:
+            rows = {r["target"]: r["relations"] for r in conn.execute("SELECT target, relations FROM event_policy")}
+        self.assertEqual(rows["본인"], "SELF")
+        self.assertEqual(rows["부모·배우자"], "SPOUSE,PARENT")
+        self.assertNotIn(None, rows.values())
+
+    def test_admin_adds_and_edits_rule(self):
+        r = self.post(self.admin, "/admin/policies",
+                      {"category": "조의", "relations": ["UNCLE_AUNT", "MATERNAL_UNCLE_AUNT"], "amount": "100000",
+                       "max_count": "1", "min_tenure_months": "6", "article_ref": "경조금 규정 제5조 3항",
+                       "required_docs": "부고장"})
+        self.assertEqual(r.status_code, 302)
+        with self.db() as conn:
+            p = conn.execute("SELECT * FROM event_policy ORDER BY id DESC LIMIT 1").fetchone()
+        self.assertEqual(p["relations"], "UNCLE_AUNT,MATERNAL_UNCLE_AUNT")
+        self.assertEqual(p["target"], "숙부·고모(친가)·외숙부·이모(외가)")
+        self.assertEqual((p["max_count"], p["min_tenure_months"]), (1, 6))
+        page = self.admin.get("/admin/policies").get_data(as_text=True)
+        self.assertIn("경조금 규정 제5조 3항", page)
+        self.assertIn("같은 대상자 기준 1회까지", page)
+
+        # 관계를 하나도 고르지 않으면 저장하지 않는다
+        self.post(self.admin, f"/admin/policies/{p['id']}/update",
+                  {"full": "1", "category": "조의", "amount": "100000", "is_active": "1"})
+        # 전체 수정
+        self.post(self.admin, f"/admin/policies/{p['id']}/update",
+                  {"full": "1", "category": "조의", "relations": ["SPOUSE_UNCLE_AUNT"], "amount": "50000",
+                   "is_active": "1"})
+        with self.db() as conn:
+            p2 = conn.execute("SELECT * FROM event_policy WHERE id=?", (p["id"],)).fetchone()
+        self.assertEqual((p2["relations"], p2["amount"], p2["max_count"]), ("SPOUSE_UNCLE_AUNT", 50000, None))
+
+    def test_regulation_doc_upload_and_view(self):
+        r = self.post(self.admin, "/admin/regulations/upload",
+                      {"title": "경조금 지급규정", "version": "2026 개정", "effective_date": "2026-01-01",
+                       "file": (io.BytesIO(PNG), "규정.png")}, content_type="multipart/form-data")
+        self.assertEqual(r.status_code, 302)
+        with self.db() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM regulation_doc").fetchone()[0], 0)  # PDF만
+        for _ in range(2):
+            self.post(self.admin, "/admin/regulations/upload",
+                      {"title": "경조금 지급규정", "file": (io.BytesIO(PDF), "규정.pdf")},
+                      content_type="multipart/form-data")
+        with self.db() as conn:
+            docs = conn.execute("SELECT id, is_current FROM regulation_doc ORDER BY id").fetchall()
+        self.assertEqual([d["is_current"] for d in docs], [0, 1])       # 새 판만 '현재 규정'
+        cur = docs[-1]["id"]
+
+        c, _ = self.employee_client("R001")
+        for url in ("/regulations", "/apply/new"):
+            page = c.get(url).get_data(as_text=True)
+            self.assertIn(f"/regulations/doc/{cur}", page)
+            self.assertIn("본인·배우자", page)
+        res = c.get(f"/regulations/doc/{cur}")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data, PDF)
+        self.assertTrue(res.headers["Content-Disposition"].startswith("inline"))
+
+        # 다른 회사 직원은 볼 수 없다
+        self.post(self.admin, "/admin/companies", {"name": "삼트너스"})
+        with self.db() as conn:
+            dept = conn.execute("SELECT MIN(d.id) FROM department d JOIN company c ON c.id=d.company_id "
+                                "WHERE c.name='삼트너스'").fetchone()[0]
+        b, _ = self.employee_client("R002", department_id=str(dept))
+        self.assertEqual(b.get(f"/regulations/doc/{cur}").status_code, 403)
+        self.assertNotIn(f"/regulations/doc/{cur}", b.get("/regulations").get_data(as_text=True))

@@ -328,3 +328,16 @@ tr.inactive td { color: #a1a1a6; }
 .check-state.manual { background: #f2f2f5; color: var(--muted); }
 .check-table td:first-child { white-space: nowrap; color: var(--muted); }
 .draft-label { margin-top: 16px; }
+
+/* 경조사 규정 */
+.relation-picker { display: grid; gap: 8px; }
+.relation-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.relation-group > .muted { min-width: 84px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 1px solid #d2d2d7;
+        border-radius: 999px; font-size: 13px; cursor: pointer; }
+.chip input { margin: 0; width: auto; }
+tr.rule-edit td { padding-top: 0; border-top: 0; }
+tr.rule-edit summary { color: #0066cc; cursor: pointer; }
+.rule-box { margin: 0 0 16px; padding: 10px 14px; border: 1px solid #e5e5ea; border-radius: 10px; }
+.rule-box summary { cursor: pointer; font-weight: 600; }
+.rule-table { margin: 8px 0; }

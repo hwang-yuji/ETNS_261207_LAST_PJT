@@ -8,6 +8,7 @@ from flask import (Blueprint, Response, abort, current_app, flash, g, redirect, 
 from werkzeug.security import generate_password_hash
 
 from . import guide as G
+from . import regulations as R
 from . import services as S
 from .db import get_db, now_str, seed_company
 from .security import admin_guard, audit, safe_next
@@ -573,27 +574,57 @@ def application_decide(app_id):
     return back
 
 
-# ================================================================ 경조사 기준표
+# ================================================================ 경조사 규정표
+def _read_rule_form():
+    """규정표 입력값. (값 dict, 오류 메시지 목록)"""
+    f = request.form
+    codes = [c for c in f.getlist("relations") if c in R.LABELS]
+    max_count = S.parse_int(f.get("max_count"), 0)
+    tenure = S.parse_int(f.get("min_tenure_months"), 0)
+    rule = {
+        "category": f.get("category", "").strip()[:30],
+        "relations": R.join_codes(codes),
+        "amount": S.parse_int(f.get("amount"), 0),
+        "required_docs": f.get("required_docs", "").strip()[:300],
+        "max_count": max_count if max_count > 0 else None,
+        "min_tenure_months": tenure if tenure > 0 else None,
+        "article_ref": f.get("article_ref", "").strip()[:100] or None,
+    }
+    rule["target"] = R.relations_label(rule["relations"])
+    errors = []
+    if not rule["category"]:
+        errors.append("경조 구분을 입력해 주세요.")
+    if not codes:
+        errors.append("지원 대상 관계를 1개 이상 골라 주세요.")
+    if rule["amount"] <= 0:
+        errors.append("지원 금액을 1 이상 입력해 주세요.")
+    return rule, errors
+
+
 @bp.route("/policies", methods=["GET", "POST"])
 def policies():
     db = get_db()
     cid = _cid()
     if request.method == "POST":
-        category = request.form.get("category", "").strip()
-        target = request.form.get("target", "").strip()
-        amount = S.parse_int(request.form.get("amount"), 0)
-        docs = request.form.get("required_docs", "").strip()
-        if not category or not target or amount <= 0:
-            flash("구분, 대상, 지원 금액을 모두 입력해 주세요.", "error")
-        else:
-            db.execute("""INSERT INTO event_policy (company_id, category, target, amount, required_docs)
-                          VALUES (?,?,?,?,?)""", (cid, category, target, amount, docs))
-            audit("POLICY_CREATE", f"{g.company['name']}/{category}/{target}", f"{amount:,}원")
-            flash("기준을 추가했습니다.", "success")
+        rule, errors = _read_rule_form()
+        for e in errors:
+            flash(e, "error")
+        if not errors:
+            db.execute("""INSERT INTO event_policy (company_id, category, target, amount, required_docs, relations,
+                                                    max_count, min_tenure_months, article_ref)
+                          VALUES (?,?,?,?,?,?,?,?,?)""",
+                       (cid, rule["category"], rule["target"], rule["amount"], rule["required_docs"],
+                        rule["relations"], rule["max_count"], rule["min_tenure_months"], rule["article_ref"]))
+            audit("POLICY_CREATE", f"{g.company['name']}/{rule['category']}/{rule['target']}",
+                  f"{rule['amount']:,}원")
+            flash("규정 항목을 추가했습니다.", "success")
         return redirect(url_for("admin.policies"))
     rows = db.execute("SELECT * FROM event_policy WHERE company_id=? ORDER BY is_active DESC, category, id",
                       (cid,)).fetchall()
-    return render_template("admin/policies.html", rows=rows, event_limit=S.event_limit(db, cid))
+    docs = db.execute("SELECT * FROM regulation_doc WHERE company_id=? ORDER BY id DESC", (cid,)).fetchall()
+    return render_template("admin/policies.html", rows=[R.rule_view(r) for r in rows],
+                           event_limit=S.event_limit(db, cid), relation_groups=R.grouped(),
+                           docs=docs, current_doc=next((d for d in docs if d["is_current"]), None))
 
 
 @bp.post("/settings/event-limit")
@@ -617,16 +648,55 @@ def policy_update(policy_id):
     p = db.execute("SELECT * FROM event_policy WHERE id=? AND company_id=?", (policy_id, _cid())).fetchone()
     if p is None:
         abort(404)
-    amount = S.parse_int(request.form.get("amount"), 0)
-    if amount <= 0:
-        flash("지원 금액을 1 이상 입력해 주세요.", "error")
-        return redirect(url_for("admin.policies"))
     is_active = 1 if request.form.get("is_active") == "1" else 0
-    db.execute("UPDATE event_policy SET amount=?, required_docs=?, is_active=? WHERE id=?",
-               (amount, request.form.get("required_docs", "").strip(), is_active, policy_id))
-    audit("POLICY_UPDATE", f"{g.company['name']}/{p['category']}/{p['target']}",
+    if request.form.get("full") == "1":
+        # 규정표 한 줄 전체 수정 (구분·관계·조건·근거 조항까지)
+        rule, errors = _read_rule_form()
+        if errors:
+            for e in errors:
+                flash(e, "error")
+            return redirect(url_for("admin.policies"))
+        db.execute("""UPDATE event_policy SET category=?, target=?, relations=?, amount=?, required_docs=?,
+                             max_count=?, min_tenure_months=?, article_ref=?, is_active=? WHERE id=?""",
+                   (rule["category"], rule["target"], rule["relations"], rule["amount"], rule["required_docs"],
+                    rule["max_count"], rule["min_tenure_months"], rule["article_ref"], is_active, policy_id))
+        amount, label = rule["amount"], f"{rule['category']}/{rule['target']}"
+    else:
+        amount = S.parse_int(request.form.get("amount"), 0)
+        if amount <= 0:
+            flash("지원 금액을 1 이상 입력해 주세요.", "error")
+            return redirect(url_for("admin.policies"))
+        db.execute("UPDATE event_policy SET amount=?, required_docs=?, is_active=? WHERE id=?",
+                   (amount, request.form.get("required_docs", "").strip(), is_active, policy_id))
+        label = f"{p['category']}/{p['target']}"
+    audit("POLICY_UPDATE", f"{g.company['name']}/{label}",
           f"{p['amount']:,}원 → {amount:,}원, {'사용' if is_active else '중지'}")
-    flash("기준을 저장했습니다. 이미 접수된 신청 금액은 바뀌지 않습니다.", "success")
+    flash("규정 항목을 저장했습니다. 이미 접수된 신청 금액은 바뀌지 않습니다.", "success")
+    return redirect(url_for("admin.policies"))
+
+
+@bp.post("/regulations/upload")
+def regulation_upload():
+    """회사 규정 원문(PDF)을 올리면 그 회사의 '현재 규정'이 된다. 예전 판은 이력으로 남는다."""
+    db = get_db()
+    cid = _cid()
+    f = request.form
+    title = f.get("title", "").strip()[:100]
+    items, errors = S.read_uploads([request.files.get("file")])
+    if not errors and (not items or items[0]["ext"] != "pdf"):
+        errors.append("규정 문서는 PDF 파일로 올려 주세요.")
+    if not title:
+        errors.append("규정 이름을 입력해 주세요.")
+    eff = f.get("effective_date") or None
+    if eff and S.parse_date(eff) is None:
+        errors.append("시행일 형식이 올바르지 않습니다.")
+    if errors:
+        for e in errors:
+            flash(e, "error")
+        return redirect(url_for("admin.policies"))
+    R.save_doc(db, cid, items[0], title, f.get("version", "").strip()[:30] or None, eff, g.user["id"])
+    audit("REGULATION_UPLOAD", f"{g.company['name']}/{title}", items[0]["name"])
+    flash("규정 문서를 올렸습니다. 직원 신청 화면에서 바로 볼 수 있습니다.", "success")
     return redirect(url_for("admin.policies"))
 
 

@@ -1,8 +1,70 @@
 {% extends "base.html" %}
 {% from "_macros.html" import csrf %}
-{% block title %}경조사 기준표{% endblock %}
+{% block title %}경조사 규정{% endblock %}
+
+{% macro relation_picker(selected=()) -%}
+<div class="relation-picker">
+  {% for group, items in relation_groups %}
+  <div class="relation-group">
+    <span class="muted small">{{ group }}</span>
+    {% for code, label in items %}
+    <label class="chip"><input type="checkbox" name="relations" value="{{ code }}" {{ 'checked' if code in selected }}> {{ label }}</label>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro rule_fields(p=none) -%}
+<div class="grid2">
+  <label>경조 구분<input name="category" value="{{ p.category if p else '' }}" placeholder="예: 조의" required></label>
+  <label>지원 금액(원)<input type="number" name="amount" value="{{ p.amount if p else '' }}" min="1" step="1" required></label>
+  <label>같은 대상자 기준 최대 횟수 <span class="muted small">(비우면 제한 없음)</span>
+    <input type="number" name="max_count" value="{{ p.max_count or '' if p else '' }}" min="1" step="1" placeholder="예: 1"></label>
+  <label>최소 근속(개월) <span class="muted small">(비우면 조건 없음)</span>
+    <input type="number" name="min_tenure_months" value="{{ p.min_tenure_months or '' if p else '' }}" min="1" step="1"></label>
+  <label>필수 증빙<input name="required_docs" value="{{ p.required_docs or '' if p else '' }}" placeholder="예: 부고장, 가족관계증명서"></label>
+  <label>근거 조항<input name="article_ref" value="{{ p.article_ref or '' if p else '' }}" placeholder="예: 경조금 지급규정 제5조 2항"></label>
+</div>
+<fieldset>
+  <legend>지원 대상 관계 <span class="muted small">(규정에 적힌 관계만 고르세요. 고르지 않은 관계는 '지원 대상 아님'으로 판정됩니다)</span></legend>
+  {{ relation_picker(p.relation_codes if p else ()) }}
+</fieldset>
+{%- endmacro %}
+
 {% block content %}
-<h1>경조사 기준표 <span class="muted small">{{ g.company.name }}</span></h1>
+<h1>경조사 규정 <span class="muted small">{{ g.company.name }}</span></h1>
+
+<section class="card">
+  <h2>규정 원문</h2>
+  {% if current_doc %}
+  <p>현재 규정: <a href="{{ url_for('employee.regulation_doc', doc_id=current_doc.id) }}" target="_blank" rel="noopener">{{ current_doc.title }}</a>
+     <span class="muted small">{{ current_doc.version or '' }}{% if current_doc.effective_date %} · 시행 {{ current_doc.effective_date }}{% endif %} · {{ current_doc.uploaded_at }} 등록</span></p>
+  {% else %}
+  <p class="muted">아직 올린 규정 문서가 없습니다. 고객사에서 받은 경조금 규정(PDF)을 올려 주세요.</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('admin.regulation_upload') }}" enctype="multipart/form-data" class="form">
+    {{ csrf() }}
+    <div class="grid2">
+      <label>규정 이름<input name="title" placeholder="예: 경조금 지급규정" required></label>
+      <label>개정 차수<input name="version" placeholder="예: 2026년 개정"></label>
+      <label>시행일<input type="date" name="effective_date"></label>
+      <label>규정 문서(PDF)<input type="file" name="file" accept=".pdf" required></label>
+    </div>
+    <button class="btn primary">{{ '새 규정으로 바꾸기' if current_doc else '규정 올리기' }}</button>
+  </form>
+  {% if docs|length > 1 %}
+  <details>
+    <summary class="small">이전 규정 {{ docs|length - 1 }}건</summary>
+    <ul class="files">
+      {% for d in docs if not d.is_current %}
+      <li><a href="{{ url_for('employee.regulation_doc', doc_id=d.id) }}" target="_blank" rel="noopener">{{ d.title }}</a>
+        <span class="muted small">{{ d.version or '' }}{% if d.effective_date %} · 시행 {{ d.effective_date }}{% endif %} · {{ d.uploaded_at }}</span></li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</section>
 
 <form method="post" action="{{ url_for('admin.event_limit_update') }}" class="card form">
   {{ csrf() }}
@@ -15,25 +77,38 @@
   </div>
 </form>
 
-<p class="muted small">금액을 바꿔도 이미 접수된 신청 금액은 바뀌지 않습니다. 쓰지 않는 기준은 삭제 대신 '중지'로 바꾸세요.</p>
 <section class="card">
+  <h2>규정표</h2>
+  <p class="muted small">금액을 바꿔도 이미 접수된 신청 금액은 바뀌지 않습니다. 쓰지 않는 항목은 삭제 대신 '중지'로 바꾸세요.
+     직원은 신청 화면과 '우리 회사 규정'에서 사용 중인 항목만 봅니다.</p>
   <table>
-    <thead><tr><th>구분</th><th>대상</th><th>지원 금액(원)</th><th>필수 증빙</th><th>사용</th><th></th></tr></thead>
+    <thead><tr><th>구분</th><th>지원 대상 관계</th><th>지원 금액</th><th>조건</th><th>근거 조항</th><th>사용</th></tr></thead>
     <tbody>
     {% for p in rows %}
       <tr class="{{ '' if p.is_active else 'inactive' }}">
-        <td>{{ p.category }}</td><td>{{ p.target }}</td>
-        <td colspan="4">
-          <form method="post" action="{{ url_for('admin.policy_update', policy_id=p.id) }}" class="policy-row">
-            {{ csrf() }}
-            <input type="number" name="amount" value="{{ p.amount }}" min="1" step="1" required>
-            <input name="required_docs" value="{{ p.required_docs or '' }}">
-            <select name="is_active">
-              <option value="1" {{ 'selected' if p.is_active }}>사용</option>
-              <option value="0" {{ 'selected' if not p.is_active }}>중지</option>
-            </select>
-            <button class="link small">저장</button>
-          </form>
+        <td>{{ p.category }}</td>
+        <td>{% if p.relation_codes %}{{ p.relation_label }}{% else %}<span class="st st-supplement">관계 지정 필요</span> <span class="muted small">{{ p.target }}</span>{% endif %}</td>
+        <td>{{ p.amount|won }}원</td>
+        <td class="small">{{ p.conditions|join(', ') or '-' }}</td>
+        <td class="small">{{ p.article_ref or '-' }}</td>
+        <td>{{ '사용' if p.is_active else '중지' }}</td>
+      </tr>
+      <tr class="rule-edit">
+        <td colspan="6">
+          <details>
+            <summary class="small">수정</summary>
+            <form method="post" action="{{ url_for('admin.policy_update', policy_id=p.id) }}" class="form">
+              {{ csrf() }}<input type="hidden" name="full" value="1">
+              {{ rule_fields(p) }}
+              <div class="filters">
+                <select name="is_active">
+                  <option value="1" {{ 'selected' if p.is_active }}>사용</option>
+                  <option value="0" {{ 'selected' if not p.is_active }}>중지</option>
+                </select>
+                <button class="btn primary">저장</button>
+              </div>
+            </form>
+          </details>
         </td>
       </tr>
     {% endfor %}
@@ -43,13 +118,8 @@
 
 <form method="post" class="card form">
   {{ csrf() }}
-  <h2>기준 추가</h2>
-  <div class="grid2">
-    <label>구분<input name="category" placeholder="예: 결혼" required></label>
-    <label>대상<input name="target" placeholder="예: 형제자매" required></label>
-    <label>지원 금액(원)<input type="number" name="amount" min="1" step="1" required></label>
-    <label>필수 증빙<input name="required_docs" placeholder="예: 청첩장, 가족관계증명서"></label>
-  </div>
+  <h2>규정 항목 추가</h2>
+  {{ rule_fields() }}
   <button class="btn primary">추가</button>
 </form>
 {% endblock %}
