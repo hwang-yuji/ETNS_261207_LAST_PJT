@@ -1,8 +1,10 @@
 import io
 from datetime import date
 
-from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, send_file, url_for
+from flask import (Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request,
+                   send_file, url_for)
 
+from . import eligibility as E
 from . import family as F
 from . import guide as G
 from . import regulations as R
@@ -55,6 +57,7 @@ def _form_page(form, app_row=None, attachments=(), status=200):
         "employee/apply_form.html", form=form, app=app_row, attachments=attachments,
         policies=policies, regulation_doc=R.current_doc(db, g.user["company_id"]),
         family=F.members_of(db, g.user["id"]), selected_beneficiary=selected,
+        selected_partner=form.get("partner") or str(form.get("partner_id") or ""),
         event_usage=S.event_usage(db, g.user["id"], (ev or date.today()).year, exclude),
         deadline_days=current_app.config["EVENT_DEADLINE_DAYS"],
         max_files=current_app.config["MAX_FILES_PER_APP"],
@@ -82,6 +85,8 @@ def _save_application(app_row=None):
         "beneficiary": f.get("beneficiary", "").strip(),
         "beneficiary_id": None,
         "beneficiary_relation": None,
+        "partner": f.get("partner", "").strip(),
+        "partner_id": None,
     }
     # 사유 칸에 적은 주민등록번호·전화번호는 저장하기 전에 가린다
     form["reason"], masked = G.mask_personal(form["reason"])
@@ -104,6 +109,14 @@ def _save_application(app_row=None):
             form["beneficiary_id"], form["beneficiary_relation"] = member["id"], member["relation"]
     elif submit:
         errors.append("경조 대상자를 골라 주세요. 목록에 없는 가족은 인사 담당자에게 등록을 요청하세요.")
+    if form["partner"]:
+        partner = db.execute(
+            "SELECT id FROM family_member WHERE id=? AND user_id=? AND relation='SPOUSE' AND is_active=1",
+            (S.parse_int(form["partner"], 0), uid)).fetchone()
+        if partner is None:
+            errors.append("혼인 상대(배우자)를 다시 골라 주세요.")
+        else:
+            form["partner_id"] = partner["id"]
 
     if form["app_type"] == "EVENT":
         policy = None
@@ -130,6 +143,16 @@ def _save_application(app_row=None):
                 if form["amount"] > usage["remaining"]:
                     errors.append(S.over_limit_message(usage, form["amount"]))
 
+    # 규정 점검: 지원 대상 관계·근속·중복 (제출할 때만 막는다. 임시저장은 된다)
+    if form["app_type"] == "EVENT" and policy is not None and form["beneficiary_relation"]:
+        if not E.needs_partner(policy, form["beneficiary_relation"]):
+            form["partner_id"] = None
+        if submit:
+            results = E.check(db, g.user, policy, form["beneficiary_relation"], form["beneficiary_id"],
+                              form["partner_id"], ev, app_row["id"] if app_row else 0)
+            for r in E.blocked(results):
+                errors.append(r["detail"] + (f" (근거: {r['article']})" if r["article"] else ""))
+
     new_files, file_errors = S.read_uploads(request.files.getlist("files"))
     errors += file_errors
     existing = db.execute("SELECT * FROM attachment WHERE application_id=?",
@@ -152,20 +175,21 @@ def _save_application(app_row=None):
 
     values = (form["app_type"], form["policy_id"], form["welfare_item"],
               ev.isoformat() if ev else None, form["amount"], form["reason"], status, submitted_at,
-              form["beneficiary_id"], form["beneficiary_relation"])
+              form["beneficiary_id"], form["beneficiary_relation"], form["partner_id"])
     if app_row is None:
         cur = db.execute(
             """INSERT INTO application (app_type, policy_id, welfare_item, event_date, amount, reason,
-                                        status, submitted_at, beneficiary_id, beneficiary_relation, user_id)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                                        status, submitted_at, beneficiary_id, beneficiary_relation, partner_id,
+                                        user_id)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
             (*values, uid))
         app_id = cur.lastrowid
     else:
         app_id = app_row["id"]
         db.execute(
             """UPDATE application SET app_type=?, policy_id=?, welfare_item=?, event_date=?, amount=?,
-                      reason=?, status=?, submitted_at=?, beneficiary_id=?, beneficiary_relation=?
-               WHERE id=?""", (*values, app_id))
+                      reason=?, status=?, submitted_at=?, beneficiary_id=?, beneficiary_relation=?,
+                      partner_id=? WHERE id=?""", (*values, app_id))
     S.save_uploads(db, app_id, new_files)
 
     if submit:
@@ -178,6 +202,35 @@ def _save_application(app_row=None):
         flash("임시저장했습니다.", "success")
     db.commit()
     return redirect(url_for("employee.application_detail", app_id=app_id))
+
+
+@bp.get("/apply/check")
+@employee_required
+def apply_check():
+    """신청서를 쓰는 동안 규정 점검 결과를 미리 보여준다 (저장하지 않음, 최종 판단은 제출할 때 서버가 한다)."""
+    db = get_db()
+    uid = g.user["id"]
+    a = request.args
+    policy = db.execute("SELECT * FROM event_policy WHERE id=? AND is_active=1 AND company_id=?",
+                        (S.parse_int(a.get("policy_id"), 0), g.user["company_id"])).fetchone()
+    if policy is None:
+        return jsonify(results=[], blocked=False, needs_partner=False)
+    relation, member_id = None, None
+    if a.get("beneficiary") == "self":
+        relation = "SELF"
+    elif a.get("beneficiary"):
+        m = db.execute("SELECT id, relation FROM family_member WHERE id=? AND user_id=? AND is_active=1",
+                       (S.parse_int(a.get("beneficiary"), 0), uid)).fetchone()
+        if m:
+            relation, member_id = m["relation"], m["id"]
+    if relation is None:
+        return jsonify(results=[], blocked=False, needs_partner=False)
+    partner = db.execute("SELECT id FROM family_member WHERE id=? AND user_id=? AND relation='SPOUSE' AND is_active=1",
+                         (S.parse_int(a.get("partner"), 0), uid)).fetchone()
+    results = E.check(db, g.user, policy, relation, member_id, partner["id"] if partner else None,
+                      S.parse_date(a.get("event_date")), S.parse_int(a.get("app_id"), 0))
+    return jsonify(results=results, blocked=bool(E.blocked(results)),
+                   needs_partner=E.needs_partner(policy, relation))
 
 
 @bp.route("/apply/new", methods=["GET", "POST"])

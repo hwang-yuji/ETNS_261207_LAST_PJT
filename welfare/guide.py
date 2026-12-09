@@ -101,7 +101,7 @@ def mask_personal(text):
 
 
 # ---------------------------------------------------------------- 검토 도우미
-def review_draft(app, usage, history, attachments, deadline_days):
+def review_draft(app, usage, history, attachments, deadline_days, rules=()):
     """신청 1건의 4단계 검토 점검표와 안내 문구 초안 (개인정보 없이, 저장하지 않음).
 
     state: ok(통과) / warn(문제 있음) / manual(관리자가 직접 확인)
@@ -114,18 +114,24 @@ def review_draft(app, usage, history, attachments, deadline_days):
         if state == "warn" and key:
             problems.append((key, decision))
 
-    # 1단계: 지원 대상·중복·기한
-    same = [h for h in history if h["policy_id"] == app["policy_id"]
-            and h["status"] not in ("REJECTED", "CANCELED", "DRAFT")]
-    same_day = [h for h in same if h["event_date"] == app["event_date"]]
-    if same_day:
-        add(1, "중복 신청", "warn", f"같은 구분·같은 날짜 신청이 있습니다 (신청번호 {same_day[0]['id']}).",
-            "duplicate", "reject")
-    elif same:
-        add(1, "중복 신청", "manual",
-            f"같은 경조사 구분 신청 이력이 {len(same)}건 있습니다. 다른 경조사인지 확인하세요.")
-    else:
-        add(1, "중복 신청", "ok", "같은 경조사 구분으로 지원받은 이력이 없습니다.")
+    # 1단계: 지원 대상·중복·기한 (규정 점검 결과를 그대로 쓴다)
+    for r in rules:
+        state = {"ok": "ok", "block": "warn", "warn": "manual"}[r["state"]]
+        detail = r["detail"] + (f" (근거: {r['article']})" if r["article"] else "")
+        key = "duplicate" if r["key"] in ("duplicate", "partner") else "eligibility"
+        add(1, r["label"], state, detail, key, "reject")
+    if not any(r["key"] == "duplicate" for r in rules):     # 대상자 정보가 없는 예전 신청
+        same = [h for h in history if h["policy_id"] == app["policy_id"]
+                and h["status"] not in ("REJECTED", "CANCELED", "DRAFT")]
+        same_day = [h for h in same if h["event_date"] == app["event_date"]]
+        if same_day:
+            add(1, "중복 신청", "warn", f"같은 구분·같은 날짜 신청이 있습니다 (신청번호 {same_day[0]['id']}).",
+                "duplicate", "reject")
+        elif same:
+            add(1, "중복 신청", "manual",
+                f"같은 경조사 구분 신청 이력이 {len(same)}건 있습니다. 다른 경조사인지 확인하세요.")
+        else:
+            add(1, "중복 신청", "ok", "같은 경조사 구분으로 지원받은 이력이 없습니다.")
 
     ev = S.parse_date(app["event_date"])
     sent = S.parse_date((app["submitted_at"] or "")[:10]) or date.today()
@@ -170,7 +176,7 @@ def review_draft(app, usage, history, attachments, deadline_days):
     else:
         verb = "반려" if decision == "reject" else "반송(보완요청)"
         lines = [fill(GUIDE_BY_KEY[k]["notice"], app["required_docs"], usage["limit"], deadline_days)
-                 for k, _ in problems]
+                 for k in dict.fromkeys(k for k, _ in problems)]
         notice = (f"신청하신 {title} 경조사 지원금({app['amount']:,}원)을 검토한 결과, 아래 사유로 {verb}합니다.\n"
                   + "\n".join(f"- {line}" for line in lines))
         if decision == "supplement":

@@ -7,6 +7,7 @@ from flask import (Blueprint, Response, abort, current_app, flash, g, redirect, 
                    request, session, url_for)
 from werkzeug.security import generate_password_hash
 
+from . import eligibility as E
 from . import family as F
 from . import guide as G
 from . import regulations as R
@@ -588,6 +589,16 @@ def _event_usage_for(db, row):
     return S.event_usage(db, row["user_id"], year, exclude_app_id=row["id"])
 
 
+def _rule_check(db, row):
+    """신청 1건의 규정 점검 결과 (관리자용: 다른 직원 신청 이력까지)."""
+    if row["app_type"] != "EVENT" or not row["policy_id"]:
+        return []
+    rule = db.execute("SELECT * FROM event_policy WHERE id=?", (row["policy_id"],)).fetchone()
+    user = db.execute("SELECT * FROM user WHERE id=?", (row["user_id"],)).fetchone()
+    return E.check(db, user, rule, row["beneficiary_relation"], row["beneficiary_id"], row["partner_id"],
+                   row["event_date"], row["id"], for_admin=True)
+
+
 def _get_app(app_id):
     row = get_db().execute(S.APP_SELECT + " WHERE a.id=?", (app_id,)).fetchone()
     if row is None or row["status"] == "DRAFT":
@@ -615,11 +626,15 @@ def application_detail(app_id):
         usage = S.welfare_usage(db, row["user_id"], exclude_app_id=row["id"])
         exceeds = row["amount"] > usage["limit"]
     deadline = current_app.config["EVENT_DEADLINE_DAYS"]
+    rules = _rule_check(db, row)
+    partner = db.execute("SELECT name, birth_date FROM family_member WHERE id=?",
+                         (row["partner_id"],)).fetchone() if row["partner_id"] else None
     return render_template("admin/application_detail.html", app=row, attachments=attachments,
+                           rules=rules, rule_blocked=bool(E.blocked(rules)), partner=partner,
                            history=history, usage=usage, exceeds=exceeds,
                            decidable=row["status"] in S.DECIDABLE_STATUSES,
                            return_reasons=G.reason_options(row["required_docs"], usage["limit"], deadline),
-                           draft=G.review_draft(row, usage, history, attachments, deadline)
+                           draft=G.review_draft(row, usage, history, attachments, deadline, rules)
                            if row["app_type"] == "EVENT" else None)
 
 
@@ -663,6 +678,11 @@ def application_decide(app_id):
     now = now_str()
     try:
         if action == "approve":
+            blocks = E.blocked(_rule_check(db, row))
+            if blocks:
+                flash("규정 점검에서 지원할 수 없는 항목이 있어 승인할 수 없습니다: "
+                      + " / ".join(b["detail"] for b in blocks) + " 반려하거나 규정표를 확인해 주세요.", "error")
+                return back
             usage = _event_usage_for(db, row)
             if usage["approved"] + row["amount"] > usage["limit"]:
                 flash(f"{S.OVER_LIMIT} {usage['year']}년 총 지원가능 금액 {usage['limit']:,}원 중 "

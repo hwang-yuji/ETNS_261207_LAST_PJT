@@ -44,6 +44,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self._conns = []
+        self._uids = {}
         overrides = {
             "TESTING": True,
             "SECRET_KEY": "test-secret",
@@ -98,14 +99,43 @@ class Base(unittest.TestCase):
     def employee_client(self, emp_no, name="직원", department_id="1"):
         uid = self.create_employee(emp_no, name, department_id)
         client = self.app.test_client()
+        self._uids[id(client)] = uid
         self.login(client, emp_no, "12345")
         r = self.post(client, "/password/change",
                       {"current_password": "12345", "new_password": EMP_PW, "new_password2": EMP_PW})
         self.assertEqual(r.status_code, 302)
         return client, uid
 
-    def apply_event(self, client, policy_id=1, event_date=None, files=None, action="submit", beneficiary="self"):
-        data = {"app_type": "EVENT", "beneficiary": str(beneficiary), "policy_id": str(policy_id),
+    def member_of(self, uid, relation, name=None):
+        """직원의 가족 1명(관계별)을 찾거나 등록한다."""
+        with self.db() as conn:
+            row = conn.execute("SELECT id FROM family_member WHERE user_id=? AND relation=? ORDER BY id",
+                               (uid, relation)).fetchone()
+            if row:
+                return row["id"]
+            cid = conn.execute("SELECT company_id FROM user WHERE id=?", (uid,)).fetchone()[0]
+            new_id = conn.execute("INSERT INTO family_member (company_id, user_id, relation, name, birth_date) "
+                                  "VALUES (?,?,?,?,'1990-01-01')", (cid, uid, relation, name or relation)).lastrowid
+            conn.commit()
+            return new_id
+
+    def spouse_of(self, uid):
+        """본인 결혼은 혼인 상대가 필요하다."""
+        return self.member_of(uid, "SPOUSE", "배우자")
+
+    def apply_event(self, client, policy_id=1, event_date=None, files=None, action="submit", beneficiary="auto",
+                    partner=None):
+        """beneficiary='auto': 규정표 항목의 첫 번째 지원 대상 관계로 대상자를 고른다 (본인 결혼이면 배우자도)."""
+        uid = self._uids.get(id(client))
+        if beneficiary == "auto":
+            with self.db() as conn:
+                rel = conn.execute("SELECT relations FROM event_policy WHERE id=?", (policy_id,)).fetchone()
+            first = (rel["relations"] or "SELF").split(",")[0] if rel else "SELF"
+            beneficiary = "self" if first == "SELF" or uid is None else self.member_of(uid, first)
+            if beneficiary == "self" and partner is None and uid is not None:
+                partner = self.spouse_of(uid)
+        data = {"app_type": "EVENT", "beneficiary": str(beneficiary), "partner": str(partner or ""),
+                "policy_id": str(policy_id),
                 "event_date": (event_date or date.today()).isoformat(), "reason": "테스트", "action": action}
         data["files"] = files if files is not None else [(io.BytesIO(PDF), "증빙.pdf")]
         return self.post(client, "/apply/new", data, content_type="multipart/form-data")
@@ -267,7 +297,8 @@ class AcceptanceTest(Base):
         self.assertIn("가족관계증명서를 추가해 주세요", page)
         # 보완 후 재제출 → 반려
         r = self.post(c, f"/apply/{app_id}/edit",
-                      {"app_type": "EVENT", "beneficiary": "self", "policy_id": "1", "event_date": date.today().isoformat(),
+                      {"app_type": "EVENT", "beneficiary": "self", "partner": str(self.spouse_of(self._uids[id(c)])),
+                "policy_id": "1", "event_date": date.today().isoformat(),
                        "action": "submit", "files": [(io.BytesIO(PDF), "가족관계.pdf")]},
                       content_type="multipart/form-data")
         self.assertEqual(r.status_code, 302)
@@ -364,7 +395,8 @@ class SupportLimitTest(Base):
         self.post(self.admin, f"/admin/applications/{app_id}/decide",
                   {"decision": "supplement", "reason": "증빙 추가"})
         r = self.post(c, f"/apply/{app_id}/edit",
-                      {"app_type": "EVENT", "beneficiary": "self", "policy_id": "1", "event_date": date.today().isoformat(),
+                      {"app_type": "EVENT", "beneficiary": "self", "partner": str(self.spouse_of(self._uids[id(c)])),
+                "policy_id": "1", "event_date": date.today().isoformat(),
                        "action": "submit", "files": [(io.BytesIO(PDF), "추가.pdf")]},
                       content_type="multipart/form-data")
         self.assertEqual(r.status_code, 302)
@@ -538,7 +570,8 @@ class GuideTest(Base):
 
     def test_personal_numbers_masked_when_saved(self):
         c, uid = self.employee_client("G002")
-        data = {"app_type": "EVENT", "beneficiary": "self", "policy_id": "1", "event_date": date.today().isoformat(),
+        data = {"app_type": "EVENT", "beneficiary": "self", "partner": str(self.spouse_of(self._uids[id(c)])),
+                "policy_id": "1", "event_date": date.today().isoformat(),
                 "reason": "본인 결혼, 주민번호 900101-1234567", "action": "submit",
                 "files": [(io.BytesIO(PDF), "청첩장.pdf")]}
         self.assertEqual(self.post(c, "/apply/new", data, content_type="multipart/form-data").status_code, 302)
@@ -748,3 +781,132 @@ class FamilyTest(Base):
         with self.db() as conn:
             rel = conn.execute("SELECT beneficiary_relation FROM application ORDER BY id DESC").fetchone()[0]
         self.assertEqual(rel, "SELF")
+
+
+class EligibilityTest(Base):
+    """규정 점검: 지원 대상 관계, 혼인 상대 중복(재혼), 최대 횟수, 근속, 승인 차단, 다른 직원 신청."""
+
+    def add_rule(self, category, relations, amount="100000", **extra):
+        data = {"category": category, "relations": relations, "amount": amount,
+                "article_ref": "경조금 규정 제5조"}
+        data.update(extra)
+        self.post(self.admin, "/admin/policies", data)
+        with self.db() as conn:
+            return conn.execute("SELECT MAX(id) FROM event_policy").fetchone()[0]
+
+    def check(self, client, **params):
+        return client.get("/apply/check", query_string=params).get_json()
+
+    def test_relation_not_covered_is_blocked(self):
+        rule = self.add_rule("조의(방계)", ["UNCLE_AUNT"])
+        c, uid = self.employee_client("L001")
+        uncle = self.member_of(uid, "UNCLE_AUNT", "숙부")
+        wife_uncle = self.member_of(uid, "SPOUSE_UNCLE_AUNT", "배우자숙부")
+        data = self.check(c, policy_id=rule, beneficiary=wife_uncle, event_date=date.today().isoformat())
+        self.assertTrue(data["blocked"])
+        bad = [r for r in data["results"] if r["state"] == "block"][0]
+        self.assertIn("규정상 '조의(방계)' 지원 대상이 아닙니다", bad["detail"])
+        self.assertEqual(bad["article"], "경조금 규정 제5조")
+        r = self.apply_event(c, policy_id=rule, beneficiary=wife_uncle)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("지원 대상이 아닙니다", r.get_data(as_text=True))
+        # 임시저장은 된다 (제출할 때만 막는다)
+        self.assertEqual(self.apply_event(c, policy_id=rule, beneficiary=wife_uncle, action="draft").status_code, 302)
+        self.assertFalse(self.check(c, policy_id=rule, beneficiary=uncle)["blocked"])
+        self.assertEqual(self.apply_event(c, policy_id=rule, beneficiary=uncle,
+                                          event_date=date.today() - timedelta(days=1)).status_code, 302)
+
+    def test_marriage_needs_partner_and_same_spouse_is_duplicate(self):
+        c, uid = self.employee_client("L002")
+        spouse = self.member_of(uid, "SPOUSE", "이하나")
+        data = self.check(c, policy_id=1, beneficiary="self")
+        self.assertTrue(data["needs_partner"])
+        self.assertTrue(data["blocked"])                                     # 혼인 상대를 안 골랐다
+        self.assertEqual(self.apply_event(c, policy_id=1, beneficiary="self", partner="").status_code, 400)
+
+        self.assertEqual(self.apply_event(c, policy_id=1, beneficiary="self", partner=spouse).status_code, 302)
+        first = self.last_app_id()
+        self.post(self.admin, f"/admin/applications/{first}/decide", {"decision": "approve"})
+        # 같은 배우자와의 결혼으로 다시 신청 → 중복
+        r = self.apply_event(c, policy_id=1, beneficiary="self", partner=spouse,
+                             event_date=date.today() - timedelta(days=5))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("같은 배우자와의 결혼으로 이미", r.get_data(as_text=True))
+        # 다른 배우자(재혼) → 신청 가능, 담당자 확인 항목으로 표시
+        with self.db() as conn:
+            conn.execute("UPDATE family_member SET is_active=0 WHERE id=?", (spouse,))
+            conn.commit()
+        new_spouse = self.member_of(uid, "SPOUSE_NEW", "박둘")   # 관계 코드는 아래에서 SPOUSE로
+        with self.db() as conn:
+            conn.execute("UPDATE family_member SET relation='SPOUSE' WHERE id=?", (new_spouse,))
+            conn.commit()
+        self.assertEqual(self.apply_event(c, policy_id=1, beneficiary="self", partner=new_spouse,
+                                          event_date=date.today() - timedelta(days=5)).status_code, 302)
+        page = self.admin.get(f"/admin/applications/{self.last_app_id()}").get_data(as_text=True)
+        self.assertIn("다른 배우자와의 결혼 지원 이력", page)
+        self.assertIn("혼인 상대", page)
+
+    def test_max_count_per_beneficiary(self):
+        rule = self.add_rule("회갑", ["PARENT"], max_count="1")
+        c, uid = self.employee_client("L003")
+        father = self.member_of(uid, "PARENT", "아버지")
+        self.assertEqual(self.apply_event(c, policy_id=rule, beneficiary=father).status_code, 302)
+        r = self.apply_event(c, policy_id=rule, beneficiary=father, event_date=date.today() - timedelta(days=2))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("1회까지", r.get_data(as_text=True))
+        with self.db() as conn:
+            mother = conn.execute("INSERT INTO family_member (company_id, user_id, relation, name) "
+                                  "VALUES (1, ?, 'PARENT', '어머니')", (uid,)).lastrowid
+            conn.commit()
+        self.assertEqual(self.apply_event(c, policy_id=rule, beneficiary=mother,
+                                          event_date=date.today() - timedelta(days=2)).status_code, 302)
+
+    def test_tenure_condition(self):
+        rule = self.add_rule("출산(근속)", ["SELF"], min_tenure_months="12")
+        c, uid = self.employee_client("L004")
+        with self.db() as conn:
+            conn.execute("UPDATE user SET hire_date=? WHERE id=?",
+                         ((date.today() - timedelta(days=60)).isoformat(), uid))
+            conn.commit()
+        r = self.apply_event(c, policy_id=rule, beneficiary="self")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("근속 12개월 이상", r.get_data(as_text=True))
+        with self.db() as conn:
+            conn.execute("UPDATE user SET hire_date='2020-01-01' WHERE id=?", (uid,))
+            conn.commit()
+        self.assertEqual(self.apply_event(c, policy_id=rule, beneficiary="self").status_code, 302)
+
+    def test_admin_cannot_approve_blocked(self):
+        c, uid = self.employee_client("L005")
+        parent = self.member_of(uid, "PARENT", "부모")
+        self.assertEqual(self.apply_event(c, policy_id=4, beneficiary=parent).status_code, 302)      # 조의 부모
+        app_id = self.last_app_id()
+        # 신청 뒤 규정이 바뀌어 부모가 빠졌다
+        self.post(self.admin, "/admin/policies/4/update",
+                  {"full": "1", "category": "조의", "relations": ["SPOUSE"], "amount": "500000", "is_active": "1"})
+        page = self.admin.get(f"/admin/applications/{app_id}").get_data(as_text=True)
+        self.assertIn("규정 점검", page)
+        self.assertIn("지원 불가", page)
+        self.post(self.admin, f"/admin/applications/{app_id}/decide", {"decision": "approve"})
+        with self.db() as conn:
+            self.assertEqual(conn.execute("SELECT status FROM application WHERE id=?", (app_id,)).fetchone()[0],
+                             "SUBMITTED")
+        self.assertEqual(self.balance(uid), 0)
+
+    def test_same_person_claimed_by_other_employee(self):
+        a, a_uid = self.employee_client("L006", "형")
+        b, b_uid = self.employee_client("L007", "동생")
+        for uid in (a_uid, b_uid):
+            with self.db() as conn:
+                conn.execute("INSERT INTO family_member (company_id, user_id, relation, name, birth_date) "
+                             "VALUES (1, ?, 'PARENT', '김부모', '1955-03-03')", (uid,))
+                conn.commit()
+        self.assertEqual(self.apply_event(a, policy_id=4).status_code, 302)
+        self.assertEqual(self.apply_event(b, policy_id=4).status_code, 302)
+        page = self.admin.get(f"/admin/applications/{self.last_app_id()}").get_data(as_text=True)
+        self.assertIn("다른 직원의 같은 경조 신청이 있습니다: L006", page)
+        # 직원 화면 미리 점검에는 다른 직원 정보가 나오지 않는다
+        with self.db() as conn:
+            mid = conn.execute("SELECT id FROM family_member WHERE user_id=?", (b_uid,)).fetchone()[0]
+        text = str(self.check(b, policy_id=4, beneficiary=mid))
+        self.assertNotIn("L006", text)

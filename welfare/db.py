@@ -97,7 +97,8 @@ CREATE TABLE IF NOT EXISTS application (
     reviewed_at     DATETIME,
     created_at      DATETIME DEFAULT (datetime('now','localtime')),
     beneficiary_id       INTEGER REFERENCES family_member(id),  -- 경조 대상자 (본인이면 NULL)
-    beneficiary_relation TEXT                                    -- 신청 당시 대상자 관계 코드 ('SELF' = 본인)
+    beneficiary_relation TEXT,                                   -- 신청 당시 대상자 관계 코드 ('SELF' = 본인)
+    partner_id           INTEGER REFERENCES family_member(id)   -- 본인 결혼: 혼인 상대(배우자)
 );
 
 CREATE TABLE IF NOT EXISTS family_member (
@@ -377,11 +378,14 @@ def _migrate_sqlite(conn):
         if col not in cols("event_policy"):
             conn.execute(f"ALTER TABLE event_policy ADD COLUMN {col} {typ}")
     # 신청: 경조 대상자
-    for col, typ in (("beneficiary_id", "INTEGER REFERENCES family_member(id)"), ("beneficiary_relation", "TEXT")):
+    for col, typ in (("beneficiary_id", "INTEGER REFERENCES family_member(id)"), ("beneficiary_relation", "TEXT"),
+                     ("partner_id", "INTEGER REFERENCES family_member(id)")):
         if col not in cols("application"):
             conn.execute(f"ALTER TABLE application ADD COLUMN {col} {typ}")
     conn.executescript("""
         CREATE INDEX IF NOT EXISTS idx_user_company   ON user(company_id);
+        CREATE INDEX IF NOT EXISTS idx_app_beneficiary ON application(beneficiary_id);
+        CREATE INDEX IF NOT EXISTS idx_app_partner     ON application(partner_id);
         CREATE INDEX IF NOT EXISTS idx_policy_company ON event_policy(company_id);
     """)
 
