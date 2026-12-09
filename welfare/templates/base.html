@@ -29,6 +29,7 @@
           {% call nav_link('admin.applications', '신청 검토', 'admin.application') %}{% if pending_count %} <span class="badge">{{ pending_count }}</span>{% endif %}{% endcall %}
           {{ nav_link('admin.users', '조직원', 'admin.user') }}
           {{ nav_link('admin.departments', '부서', 'admin.department') }}
+          {{ nav_link('admin.family', '가족관계', 'admin.family') }}
           {{ nav_link('admin.policies', '경조사 규정', 'admin.polic') }}
           {{ nav_link('admin.reports', '통계', 'admin.reports') }}
           {{ nav_link('admin.audit_log', '감사 로그') }}

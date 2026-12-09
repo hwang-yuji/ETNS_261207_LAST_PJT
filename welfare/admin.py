@@ -7,6 +7,7 @@ from flask import (Blueprint, Response, abort, current_app, flash, g, redirect, 
                    request, session, url_for)
 from werkzeug.security import generate_password_hash
 
+from . import family as F
 from . import guide as G
 from . import regulations as R
 from . import services as S
@@ -366,6 +367,130 @@ def users_import():
     for e in row_errors[:50]:
         flash(e, "error")
     return redirect(url_for("admin.users"))
+
+
+# ================================================================ 가족관계 (경조 대상자)
+def _read_csv_text(f):
+    raw = f.read(2 * 1024 * 1024)
+    for enc in ("utf-8-sig", "cp949"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return None
+
+
+@bp.route("/family", methods=["GET", "POST"])
+def family():
+    db = get_db()
+    cid = _cid()
+    if request.method == "POST":       # 한 명 직접 등록
+        f = request.form
+        created, updated, _, errors = F.upsert(db, cid, [{
+            "line": "입력", "emp_no": f.get("emp_no"), "relation": f.get("relation"), "name": f.get("name"),
+            "birth_date": f.get("birth_date"), "hr_ref": f.get("hr_ref")}], "MANUAL")
+        for e in errors:
+            flash(e.replace("입력행", "입력값"), "error")
+        if not errors:
+            audit("FAMILY_ADD", f"{g.company['name']}/{f.get('emp_no')}", F.parse_relation(f.get("relation")))
+            flash("가족을 등록했습니다." if created else "이미 등록된 가족이라 정보를 갱신했습니다.", "success")
+        return redirect(url_for("admin.family", q=f.get("emp_no", "")))
+
+    q = request.args.get("q", "").strip()
+    state = request.args.get("state", "active")
+    sql = """SELECT fm.*, u.emp_no, u.name AS user_name,
+                    (SELECT COUNT(*) FROM application a WHERE a.beneficiary_id=fm.id AND a.status='APPROVED') AS paid_cnt,
+                    (SELECT COALESCE(SUM(a.amount),0) FROM application a
+                      WHERE a.beneficiary_id=fm.id AND a.status='APPROVED') AS paid_sum,
+                    (SELECT COUNT(*) FROM application a WHERE a.beneficiary_id=fm.id
+                      AND a.status IN ('SUBMITTED','REVIEWING','SUPPLEMENT')) AS pending_cnt
+             FROM family_member fm JOIN user u ON u.id=fm.user_id WHERE fm.company_id=?"""
+    params = [cid]
+    if state == "active":
+        sql += " AND fm.is_active=1"
+    elif state == "inactive":
+        sql += " AND fm.is_active=0"
+    if q:
+        sql += " AND (u.emp_no LIKE ? OR u.name LIKE ? OR fm.name LIKE ?)"
+        params += [f"%{q}%"] * 3
+    sql += " ORDER BY u.emp_no, fm.id"
+    rows, pager = S.paginate(db, sql, params)
+    return render_template("admin/family.html", rows=rows, pager=pager, q=q, state=state,
+                           relations=F.FAMILY_RELATIONS, R=R, source_labels=F.SOURCE_LABELS,
+                           hr_provider=F.hr_provider_name())
+
+
+@bp.post("/family/<int:member_id>/toggle")
+def family_toggle(member_id):
+    db = get_db()
+    m = db.execute("SELECT * FROM family_member WHERE id=? AND company_id=?", (member_id, _cid())).fetchone()
+    if m is None:
+        abort(404)
+    new = 0 if m["is_active"] else 1
+    db.execute("UPDATE family_member SET is_active=?, updated_at=datetime('now','localtime') WHERE id=?",
+               (new, member_id))
+    audit("FAMILY_ACTIVATE" if new else "FAMILY_DEACTIVATE", f"family_member:{member_id}")
+    flash("가족 등록을 다시 사용합니다." if new else
+          "가족 등록을 해제했습니다. 지난 신청·지급 이력은 그대로 남습니다.", "success")
+    return redirect(request.referrer or url_for("admin.family"))
+
+
+@bp.get("/family/import/sample.csv")
+def family_import_sample():
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(F.CSV_HEADER)
+    w.writerow(["E1001", "배우자", "김하나", "1992-05-01", "F-0001"])
+    w.writerow(["E1001", "배우자 부모", "김부친", "1960-02-03", "F-0002"])
+    return Response("﻿" + buf.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=family_sample.csv"})
+
+
+@bp.post("/family/import")
+def family_import():
+    f = request.files.get("csv_file")
+    if not f or not f.filename:
+        flash("CSV 파일을 선택해 주세요.", "error")
+        return redirect(url_for("admin.family"))
+    text = _read_csv_text(f)
+    if text is None:
+        flash("CSV 인코딩을 읽을 수 없습니다. UTF-8 또는 CP949로 저장해 주세요.", "error")
+        return redirect(url_for("admin.family"))
+    reader = csv.DictReader(io.StringIO(text))
+    missing = [h for h in ("사번", "관계", "이름") if h not in (reader.fieldnames or [])]
+    if missing:
+        flash(f"CSV 첫 줄에 {', '.join(missing)} 열이 없습니다. 예시 파일을 참고해 주세요.", "error")
+        return redirect(url_for("admin.family"))
+    rows = []
+    for line_no, row in enumerate(reader, start=2):
+        row = {k: (v or "").strip() for k, v in row.items() if k}
+        rows.append({"line": line_no, "emp_no": row.get("사번"), "relation": row.get("관계"),
+                     "name": row.get("이름"), "birth_date": row.get("생년월일"), "hr_ref": row.get("인사번호")})
+    db = get_db()
+    created, updated, removed, errors = F.upsert(db, _cid(), rows, "CSV",
+                                                 deactivate_missing=request.form.get("replace") == "1")
+    audit("FAMILY_IMPORT", f.filename,
+          f"{g.company['name']} 추가 {created}, 갱신 {updated}, 해제 {removed}, 오류 {len(errors)}")
+    flash(f"가족 {created}명을 추가하고 {updated}명을 갱신했습니다." + (f" {removed}명은 해제했습니다." if removed else ""),
+          "success")
+    for e in errors[:50]:
+        flash(e, "error")
+    return redirect(url_for("admin.family"))
+
+
+@bp.post("/family/sync")
+def family_sync():
+    db = get_db()
+    try:
+        created, updated, removed, errors = F.sync_from_hr(db, _cid())
+    except F.HRNotConfigured as e:
+        flash(str(e), "error")
+        return redirect(url_for("admin.family"))
+    audit("FAMILY_SYNC", g.company["name"], f"추가 {created}, 갱신 {updated}, 해제 {removed}, 오류 {len(errors)}")
+    flash(f"인사시스템에서 가족 {created}명 추가, {updated}명 갱신, {removed}명 해제했습니다.", "success")
+    for e in errors[:50]:
+        flash(e, "error")
+    return redirect(url_for("admin.family"))
 
 
 # ================================================================ 부서

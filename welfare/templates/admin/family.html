@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, pagination %}
+{% block title %}가족관계{% endblock %}
+{% block content %}
+<h1>가족관계 <span class="muted small">{{ g.company.name }}</span></h1>
+<p class="muted">직원이 경조사를 신청할 때 대상자를 여기 등록된 가족 중에서 고릅니다. 이름 대신 등록 번호로 대상자를 구분하므로
+  동명이인과 헷갈리지 않고, 같은 대상자의 과거 지급 내역을 정확히 확인할 수 있습니다. 주민등록번호는 받지 않습니다.</p>
+
+<form class="filters" method="get">
+  <input name="q" value="{{ q }}" placeholder="사번, 직원 이름, 가족 이름">
+  <select name="state">
+    <option value="active" {{ 'selected' if state == 'active' }}>등록 중</option>
+    <option value="inactive" {{ 'selected' if state == 'inactive' }}>해제</option>
+    <option value="all" {{ 'selected' if state == 'all' }}>전체</option>
+  </select>
+  <button class="btn">검색</button>
+</form>
+
+<section class="card">
+  {% if rows %}
+  <table>
+    <thead><tr><th>직원</th><th>관계</th><th>이름</th><th>생년</th><th>지급 이력</th><th>등록 경로</th><th></th></tr></thead>
+    <tbody>
+    {% for m in rows %}
+      <tr class="{{ '' if m.is_active else 'inactive' }}">
+        <td>{{ m.user_name }} <span class="muted small">{{ m.emp_no }}</span></td>
+        <td>{{ R.LABELS.get(m.relation, m.relation) }}</td>
+        <td>{{ m.name }}</td>
+        <td>{{ m.birth_date|birth_year or '-' }}</td>
+        <td class="small">{% if m.paid_cnt %}승인 {{ m.paid_cnt }}건 · {{ m.paid_sum|won }}원{% else %}-{% endif %}
+          {% if m.pending_cnt %}<span class="st st-reviewing">심사 중 {{ m.pending_cnt }}</span>{% endif %}</td>
+        <td class="small">{{ source_labels.get(m.source, m.source) }}{% if m.hr_ref %} <span class="muted">{{ m.hr_ref }}</span>{% endif %}</td>
+        <td>
+          <form method="post" class="inline" action="{{ url_for('admin.family_toggle', member_id=m.id) }}">
+            {{ csrf() }}<button class="link small">{{ '해제' if m.is_active else '다시 사용' }}</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">등록된 가족이 없습니다. 아래에서 CSV로 일괄 등록하거나 한 명씩 등록하세요.</p>{% endif %}
+  {{ pagination(pager) }}
+</section>
+
+<div class="grid2">
+  <section class="card">
+    <h2>인사시스템 연동</h2>
+    {% if hr_provider %}
+    <p class="muted small">연결된 인사시스템: {{ hr_provider }}. 가져오면 인사시스템에 없는 가족은 '해제'됩니다(이력은 남음).</p>
+    <form method="post" action="{{ url_for('admin.family_sync') }}">{{ csrf() }}<button class="btn primary">인사시스템에서 가져오기</button></form>
+    {% else %}
+    <p class="muted small">아직 연결된 인사시스템이 없습니다. 인사시스템에서 가족 목록을 CSV로 내려받아 올려 주세요.
+      연동 시에는 사내망에서 필요한 항목(사번·관계·이름·생년월일·인사번호)만 가져오도록 설정합니다.</p>
+    {% endif %}
+    <h3>CSV 일괄 등록</h3>
+    <p class="muted small">열: 사번, 관계, 이름, 생년월일(YYYY-MM-DD, 선택), 인사번호(선택).
+      관계 예: 배우자, 자녀, 부모, 배우자 부모, 조부모(친가), 외조부모, 형제자매, 숙부·고모(친가), 외숙부·이모(외가).
+      인사번호가 같거나, 사번·관계·이름·생년월일이 같으면 같은 사람으로 보고 갱신합니다.
+      <a href="{{ url_for('admin.family_import_sample') }}">예시 파일 내려받기</a></p>
+    <form method="post" action="{{ url_for('admin.family_import') }}" enctype="multipart/form-data" class="form">
+      {{ csrf() }}
+      <input type="file" name="csv_file" accept=".csv" required>
+      <label class="check"><input type="checkbox" name="replace" value="1"> 파일에 나온 직원의 가족 중 파일에 없는 사람은 해제</label>
+      <button class="btn">업로드</button>
+    </form>
+  </section>
+
+  <form method="post" class="card form">
+    {{ csrf() }}
+    <h2>한 명 등록</h2>
+    <label>직원 사번<input name="emp_no" value="{{ q }}" required></label>
+    <label>관계
+      <select name="relation" required>
+        <option value="">선택하세요</option>
+        {% for code, label in relations %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>이름<input name="name" required></label>
+    <label>생년월일 <span class="muted small">(동명이인 구분용)</span><input type="date" name="birth_date"></label>
+    <label>인사번호 <span class="muted small">(선택)</span><input name="hr_ref"></label>
+    <button class="btn primary">등록</button>
+  </form>
+</div>
+{% endblock %}

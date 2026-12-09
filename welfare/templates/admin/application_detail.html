@@ -13,6 +13,7 @@
     <dl class="kv">
       <dt>신청자</dt><dd>{{ app.user_name }} ({{ app.emp_no }}) · {{ app.company_name or '-' }} {{ app.dept_name or '' }}</dd>
       <dt>내용</dt><dd>{{ app|app_title }}</dd>
+      <dt>경조 대상자</dt><dd>{{ app|beneficiary }}</dd>
       <dt>{{ '발생일' if app.app_type == 'EVENT' else '사용일' }}</dt><dd>{{ app.event_date or '-' }}</dd>
       <dt>금액</dt><dd><strong>{{ app.amount|won }}원</strong></dd>
       {% if app.required_docs %}<dt>필수 증빙</dt><dd>{{ app.required_docs }}</dd>{% endif %}

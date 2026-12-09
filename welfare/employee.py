@@ -3,6 +3,7 @@ from datetime import date
 
 from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, send_file, url_for
 
+from . import family as F
 from . import guide as G
 from . import regulations as R
 from . import storage
@@ -48,9 +49,12 @@ def _form_page(form, app_row=None, attachments=(), status=200):
     policies = R.active_rules(db, g.user["company_id"])
     exclude = app_row["id"] if app_row else 0
     ev = S.parse_date(form.get("event_date"))
+    selected = form.get("beneficiary") or (
+        "self" if form.get("beneficiary_relation") == "SELF" else str(form.get("beneficiary_id") or ""))
     return render_template(
         "employee/apply_form.html", form=form, app=app_row, attachments=attachments,
         policies=policies, regulation_doc=R.current_doc(db, g.user["company_id"]),
+        family=F.members_of(db, g.user["id"]), selected_beneficiary=selected,
         event_usage=S.event_usage(db, g.user["id"], (ev or date.today()).year, exclude),
         deadline_days=current_app.config["EVENT_DEADLINE_DAYS"],
         max_files=current_app.config["MAX_FILES_PER_APP"],
@@ -75,6 +79,9 @@ def _save_application(app_row=None):
         "event_date": f.get("event_date") or None,
         "amount": 0,
         "reason": f.get("reason", "").strip()[:1000],
+        "beneficiary": f.get("beneficiary", "").strip(),
+        "beneficiary_id": None,
+        "beneficiary_relation": None,
     }
     # 사유 칸에 적은 주민등록번호·전화번호는 저장하기 전에 가린다
     form["reason"], masked = G.mask_personal(form["reason"])
@@ -84,6 +91,19 @@ def _save_application(app_row=None):
     ev = S.parse_date(form["event_date"])
     if form["event_date"] and ev is None:
         errors.append("날짜 형식이 올바르지 않습니다.")
+
+    # 경조 대상자: 본인 또는 등록된 가족 (이름을 직접 적지 않는다)
+    if form["beneficiary"] == "self":
+        form["beneficiary_relation"] = "SELF"
+    elif form["beneficiary"]:
+        member = db.execute("SELECT * FROM family_member WHERE id=? AND user_id=? AND is_active=1",
+                            (S.parse_int(form["beneficiary"], 0), uid)).fetchone()
+        if member is None:
+            errors.append("경조 대상자를 다시 골라 주세요.")
+        else:
+            form["beneficiary_id"], form["beneficiary_relation"] = member["id"], member["relation"]
+    elif submit:
+        errors.append("경조 대상자를 골라 주세요. 목록에 없는 가족은 인사 담당자에게 등록을 요청하세요.")
 
     if form["app_type"] == "EVENT":
         policy = None
@@ -131,18 +151,21 @@ def _save_application(app_row=None):
         submitted_at = app_row["submitted_at"] if app_row else None
 
     values = (form["app_type"], form["policy_id"], form["welfare_item"],
-              ev.isoformat() if ev else None, form["amount"], form["reason"], status, submitted_at)
+              ev.isoformat() if ev else None, form["amount"], form["reason"], status, submitted_at,
+              form["beneficiary_id"], form["beneficiary_relation"])
     if app_row is None:
         cur = db.execute(
             """INSERT INTO application (app_type, policy_id, welfare_item, event_date, amount, reason,
-                                        status, submitted_at, user_id) VALUES (?,?,?,?,?,?,?,?,?)""",
+                                        status, submitted_at, beneficiary_id, beneficiary_relation, user_id)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
             (*values, uid))
         app_id = cur.lastrowid
     else:
         app_id = app_row["id"]
         db.execute(
             """UPDATE application SET app_type=?, policy_id=?, welfare_item=?, event_date=?, amount=?,
-                      reason=?, status=?, submitted_at=? WHERE id=?""", (*values, app_id))
+                      reason=?, status=?, submitted_at=?, beneficiary_id=?, beneficiary_relation=?
+               WHERE id=?""", (*values, app_id))
     S.save_uploads(db, app_id, new_files)
 
     if submit:

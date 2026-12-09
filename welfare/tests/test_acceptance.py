@@ -104,8 +104,8 @@ class Base(unittest.TestCase):
         self.assertEqual(r.status_code, 302)
         return client, uid
 
-    def apply_event(self, client, policy_id=1, event_date=None, files=None, action="submit"):
-        data = {"app_type": "EVENT", "policy_id": str(policy_id),
+    def apply_event(self, client, policy_id=1, event_date=None, files=None, action="submit", beneficiary="self"):
+        data = {"app_type": "EVENT", "beneficiary": str(beneficiary), "policy_id": str(policy_id),
                 "event_date": (event_date or date.today()).isoformat(), "reason": "테스트", "action": action}
         data["files"] = files if files is not None else [(io.BytesIO(PDF), "증빙.pdf")]
         return self.post(client, "/apply/new", data, content_type="multipart/form-data")
@@ -267,7 +267,7 @@ class AcceptanceTest(Base):
         self.assertIn("가족관계증명서를 추가해 주세요", page)
         # 보완 후 재제출 → 반려
         r = self.post(c, f"/apply/{app_id}/edit",
-                      {"app_type": "EVENT", "policy_id": "1", "event_date": date.today().isoformat(),
+                      {"app_type": "EVENT", "beneficiary": "self", "policy_id": "1", "event_date": date.today().isoformat(),
                        "action": "submit", "files": [(io.BytesIO(PDF), "가족관계.pdf")]},
                       content_type="multipart/form-data")
         self.assertEqual(r.status_code, 302)
@@ -364,7 +364,7 @@ class SupportLimitTest(Base):
         self.post(self.admin, f"/admin/applications/{app_id}/decide",
                   {"decision": "supplement", "reason": "증빙 추가"})
         r = self.post(c, f"/apply/{app_id}/edit",
-                      {"app_type": "EVENT", "policy_id": "1", "event_date": date.today().isoformat(),
+                      {"app_type": "EVENT", "beneficiary": "self", "policy_id": "1", "event_date": date.today().isoformat(),
                        "action": "submit", "files": [(io.BytesIO(PDF), "추가.pdf")]},
                       content_type="multipart/form-data")
         self.assertEqual(r.status_code, 302)
@@ -433,7 +433,7 @@ class RuleTest(Base):
         app_id = self.last_app_id()
         for url in ("/admin/", "/admin/users", "/admin/users/new", "/admin/users/2/edit", "/admin/departments",
                     "/admin/applications", "/admin/applications?status=all", f"/admin/applications/{app_id}",
-                    "/admin/companies", "/admin/policies", "/admin/reports", "/admin/reports/export.csv",
+                    "/admin/companies", "/admin/policies", "/admin/family", "/admin/family/import/sample.csv", "/admin/reports", "/admin/reports/export.csv",
                     "/admin/audit", "/admin/users/import/sample.csv"):
             self.assertEqual(self.admin.get(url).status_code, 200, url)
         for url in ("/", "/apply/new", f"/apply/{app_id}", "/my/applications", "/password/change", "/regulations"):
@@ -538,7 +538,7 @@ class GuideTest(Base):
 
     def test_personal_numbers_masked_when_saved(self):
         c, uid = self.employee_client("G002")
-        data = {"app_type": "EVENT", "policy_id": "1", "event_date": date.today().isoformat(),
+        data = {"app_type": "EVENT", "beneficiary": "self", "policy_id": "1", "event_date": date.today().isoformat(),
                 "reason": "본인 결혼, 주민번호 900101-1234567", "action": "submit",
                 "files": [(io.BytesIO(PDF), "청첩장.pdf")]}
         self.assertEqual(self.post(c, "/apply/new", data, content_type="multipart/form-data").status_code, 302)
@@ -658,3 +658,93 @@ class RegulationTest(Base):
         b, _ = self.employee_client("R002", department_id=str(dept))
         self.assertEqual(b.get(f"/regulations/doc/{cur}").status_code, 403)
         self.assertNotIn(f"/regulations/doc/{cur}", b.get("/regulations").get_data(as_text=True))
+
+
+class FamilyTest(Base):
+    """가족관계 등록부: CSV·직접 등록, 신청 시 대상자 선택, 지급 이력."""
+
+    def import_csv(self, text, replace=False):
+        data = {"csv_file": (io.BytesIO(text.encode("utf-8-sig")), "family.csv")}
+        if replace:
+            data["replace"] = "1"
+        return self.post(self.admin, "/admin/family/import", data, content_type="multipart/form-data")
+
+    def members(self):
+        with self.db() as conn:
+            return conn.execute("SELECT * FROM family_member ORDER BY id").fetchall()
+
+    def test_csv_import_and_update(self):
+        self.create_employee("F001", "김직원")
+        r = self.import_csv("사번,관계,이름,생년월일,인사번호\n"
+                            "F001,배우자,이하나,1992-05-01,H-1\n"
+                            "F001,배우자 부모,이부친,1960-02-03,\n"
+                            "F001,외삼촌,이삼촌,,\n"           # 모르는 관계
+                            "X999,부모,누구,,\n"               # 없는 사번
+                            "F001,SIBLING,김동생,1999-13-01,\n")   # 날짜 오류
+        self.assertEqual(r.status_code, 302)
+        rows = self.members()
+        self.assertEqual([(m["relation"], m["name"]) for m in rows],
+                         [("SPOUSE", "이하나"), ("SPOUSE_PARENT", "이부친")])
+        self.assertEqual(rows[0]["source"], "CSV")
+        # 인사번호가 같으면 같은 사람으로 보고 갱신, 다시 올려도 늘어나지 않는다
+        self.import_csv("사번,관계,이름,생년월일,인사번호\nF001,배우자,이하나,1992-05-02,H-1\n")
+        rows = self.members()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["birth_date"], "1992-05-02")
+        # 바꾸기: 파일에 없는 가족은 해제(삭제 아님)
+        self.import_csv("사번,관계,이름,생년월일,인사번호\nF001,배우자,이하나,1992-05-02,H-1\n", replace=True)
+        self.assertEqual([m["is_active"] for m in self.members()], [1, 0])
+        self.assertIn("FAMILY_IMPORT", self.audit_actions())
+
+    def test_manual_add_and_other_company_isolated(self):
+        self.create_employee("F002")
+        r = self.post(self.admin, "/admin/family",
+                      {"emp_no": "F002", "relation": "PARENT", "name": "박부모", "birth_date": "1965-01-01"})
+        self.assertEqual(r.status_code, 302)
+        page = self.admin.get("/admin/family").get_data(as_text=True)
+        self.assertIn("박부모", page)
+        self.assertIn("1965년생", page)
+        self.assertNotIn("1965-01-01", page)              # 목록에는 생년만
+        self.post(self.admin, "/admin/companies", {"name": "삼트너스"})
+        self.assertNotIn("박부모", self.admin.get("/admin/family").get_data(as_text=True))
+        mid = self.members()[0]["id"]
+        self.assertEqual(self.post(self.admin, f"/admin/family/{mid}/toggle").status_code, 404)
+        r = self.post(self.admin, "/admin/family/sync")      # 인사시스템 미연동
+        self.assertEqual(r.status_code, 302)
+
+    def test_apply_with_family_member(self):
+        c, uid = self.employee_client("F003")
+        self.post(self.admin, "/admin/family", {"emp_no": "F003", "relation": "PARENT", "name": "최부모"})
+        other, _ = self.employee_client("F004")
+        self.post(self.admin, "/admin/family", {"emp_no": "F004", "relation": "PARENT", "name": "남의부모"})
+        mine, theirs = [m["id"] for m in self.members()]
+
+        form = c.get("/apply/new").get_data(as_text=True)
+        self.assertIn("최부모", form)
+        self.assertNotIn("남의부모", form)
+        # 대상자를 고르지 않거나 남의 가족을 고르면 제출할 수 없다
+        self.assertEqual(self.apply_event(c, policy_id=4, beneficiary="").status_code, 400)
+        self.assertEqual(self.apply_event(c, policy_id=4, beneficiary=theirs).status_code, 400)
+        # 임시저장은 대상자 없이도 된다
+        self.assertEqual(self.apply_event(c, policy_id=4, beneficiary="", action="draft",
+                                          event_date=date.today() - timedelta(days=3)).status_code, 302)
+
+        self.assertEqual(self.apply_event(c, policy_id=4, beneficiary=mine).status_code, 302)
+        app_id = self.last_app_id()
+        with self.db() as conn:
+            a = conn.execute("SELECT beneficiary_id, beneficiary_relation FROM application WHERE id=?",
+                             (app_id,)).fetchone()
+        self.assertEqual((a["beneficiary_id"], a["beneficiary_relation"]), (mine, "PARENT"))
+        self.assertIn("부모 · 최부모", self.admin.get(f"/admin/applications/{app_id}").get_data(as_text=True))
+        self.assertIn("부모 · 최부모", c.get(f"/apply/{app_id}").get_data(as_text=True))
+
+        # 승인하면 가족관계 화면에 지급 이력이 보인다
+        self.post(self.admin, f"/admin/applications/{app_id}/decide", {"decision": "approve"})
+        self.assertIn("승인 1건 · 500,000원", self.admin.get("/admin/family").get_data(as_text=True))
+
+    def test_self_beneficiary_saved(self):
+        c, _ = self.employee_client("F005")
+        self.assertEqual(self.apply_event(c, policy_id=1).status_code, 302)
+        with self.db() as conn:
+            rel = conn.execute("SELECT beneficiary_relation FROM application ORDER BY id DESC").fetchone()[0]
+        self.assertEqual(rel, "SELF")

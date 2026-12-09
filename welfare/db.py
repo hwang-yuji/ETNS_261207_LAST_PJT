@@ -95,7 +95,23 @@ CREATE TABLE IF NOT EXISTS application (
     reviewer_id     INTEGER REFERENCES user(id),
     submitted_at    DATETIME,
     reviewed_at     DATETIME,
-    created_at      DATETIME DEFAULT (datetime('now','localtime'))
+    created_at      DATETIME DEFAULT (datetime('now','localtime')),
+    beneficiary_id       INTEGER REFERENCES family_member(id),  -- 경조 대상자 (본인이면 NULL)
+    beneficiary_relation TEXT                                    -- 신청 당시 대상자 관계 코드 ('SELF' = 본인)
+);
+
+CREATE TABLE IF NOT EXISTS family_member (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    company_id  INTEGER NOT NULL REFERENCES company(id),
+    user_id     INTEGER NOT NULL REFERENCES user(id),
+    relation    TEXT NOT NULL,              -- 관계 코드 (regulations.RELATIONS, SELF 제외)
+    name        TEXT NOT NULL,
+    birth_date  DATE,
+    hr_ref      TEXT,                       -- 인사시스템의 가족 번호 (있으면 이것으로 같은 사람을 찾음)
+    source      TEXT NOT NULL DEFAULT 'MANUAL' CHECK (source IN ('CSV','MANUAL','HR')),
+    is_active   INTEGER NOT NULL DEFAULT 1,
+    created_at  DATETIME DEFAULT (datetime('now','localtime')),
+    updated_at  DATETIME DEFAULT (datetime('now','localtime'))
 );
 
 CREATE TABLE IF NOT EXISTS attachment (
@@ -151,6 +167,8 @@ CREATE INDEX IF NOT EXISTS idx_ledger_user ON point_ledger(user_id);
 CREATE INDEX IF NOT EXISTS idx_att_app     ON attachment(application_id);
 CREATE INDEX IF NOT EXISTS idx_noti_user   ON notification(user_id, is_read);
 CREATE INDEX IF NOT EXISTS idx_regdoc_company ON regulation_doc(company_id, is_current);
+CREATE INDEX IF NOT EXISTS idx_family_user    ON family_member(user_id, is_active);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_family_hr_ref ON family_member(company_id, hr_ref);
 """
 
 DEFAULT_COMPANY = "이트너스"
@@ -358,6 +376,10 @@ def _migrate_sqlite(conn):
                      ("min_tenure_months", "INTEGER"), ("article_ref", "TEXT")):
         if col not in cols("event_policy"):
             conn.execute(f"ALTER TABLE event_policy ADD COLUMN {col} {typ}")
+    # 신청: 경조 대상자
+    for col, typ in (("beneficiary_id", "INTEGER REFERENCES family_member(id)"), ("beneficiary_relation", "TEXT")):
+        if col not in cols("application"):
+            conn.execute(f"ALTER TABLE application ADD COLUMN {col} {typ}")
     conn.executescript("""
         CREATE INDEX IF NOT EXISTS idx_user_company   ON user(company_id);
         CREATE INDEX IF NOT EXISTS idx_policy_company ON event_policy(company_id);

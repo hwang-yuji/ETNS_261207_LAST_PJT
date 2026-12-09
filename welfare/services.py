@@ -34,13 +34,15 @@ OVER_LIMIT = "지원 범위를 초과하여 지원할 수 없습니다."
 APP_SELECT = """
 SELECT a.*, p.category, p.target, p.required_docs,
        u.emp_no, u.name AS user_name, u.company_id, d.name AS dept_name, c.name AS company_name,
-       r.name AS reviewer_name
+       r.name AS reviewer_name,
+       fm.name AS beneficiary_name, fm.birth_date AS beneficiary_birth
 FROM application a
 LEFT JOIN event_policy p ON p.id = a.policy_id
 JOIN user u ON u.id = a.user_id
 LEFT JOIN department d ON d.id = u.department_id
 LEFT JOIN company c ON c.id = u.company_id
 LEFT JOIN user r ON r.id = a.reviewer_id
+LEFT JOIN family_member fm ON fm.id = a.beneficiary_id
 """
 
 

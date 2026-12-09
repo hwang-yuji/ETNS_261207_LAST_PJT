@@ -69,6 +69,11 @@ def create_app(overrides=None):
     )
     app.jinja_env.filters["won"] = lambda v: f"{int(v or 0):,}"
     app.jinja_env.filters["app_title"] = S.app_title
+    from .family import beneficiary_label, birth_year_label
+    app.jinja_env.filters["beneficiary"] = beneficiary_label
+    app.jinja_env.filters["birth_year"] = birth_year_label
+    from .regulations import LABELS as _REL
+    app.jinja_env.filters["relation_label"] = lambda code: _REL.get(code, code or "")
 
     @app.context_processor
     def badges():

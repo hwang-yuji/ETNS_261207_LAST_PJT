@@ -34,6 +34,16 @@
     </select>
   </label>
   <p class="hint" id="policy-info"></p>
+  <label>경조 대상자
+    <select name="beneficiary" id="beneficiary">
+      <option value="">선택하세요</option>
+      <option value="self" {{ 'selected' if selected_beneficiary == 'self' }}>본인</option>
+      {% for m in family %}
+      <option value="{{ m.id }}" data-relation="{{ m.relation }}" {{ 'selected' if selected_beneficiary == m.id|string }}>{{ m.relation|relation_label }} · {{ m.name }}{% if m.birth_date %} ({{ m.birth_date|birth_year }}){% endif %}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <p class="hint">인사시스템에 등록된 가족만 고를 수 있습니다. 목록에 없으면 인사 담당자에게 가족 등록을 요청하세요.</p>
   <label>발생일 <span class="muted small">(발생일로부터 {{ deadline_days }}일 안에 신청)</span>
     <input type="date" name="event_date" value="{{ form.event_date or '' }}">
   </label>

@@ -341,3 +341,5 @@ tr.rule-edit summary { color: #0066cc; cursor: pointer; }
 .rule-box { margin: 0 0 16px; padding: 10px 14px; border: 1px solid #e5e5ea; border-radius: 10px; }
 .rule-box summary { cursor: pointer; font-weight: 600; }
 .rule-table { margin: 8px 0; }
+label.check { display: flex; align-items: center; gap: 6px; font-weight: 400; }
+label.check input { width: auto; margin: 0; }
