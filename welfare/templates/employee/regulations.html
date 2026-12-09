@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% from "_macros.html" import rule_table %}
-{% block title %}우리 회사 경조사 규정{% endblock %}
+{% block title %}우리 회사 복리후생 규정{% endblock %}
 {% block content %}
 <div class="page-head">
-  <h1>우리 회사 경조사 규정</h1>
-  <a class="btn primary" href="{{ url_for('employee.apply_new') }}">경조사 신청하기</a>
+  <h1>우리 회사 복리후생 규정</h1>
+  <a class="btn primary" href="{{ url_for('employee.apply_new') }}">복리후생 신청하기</a>
 </div>
 <p class="muted">표에 없는 관계(예: 지원 대상이 '숙부'까지인데 '배우자 숙부')는 지원 대상이 아닙니다.
-  같은 대상자에 대해 이미 지원받은 경조사는 다시 신청할 수 없습니다.</p>
+  '실비' 항목은 한도 안에서 실제 쓴 금액만 지원합니다. 횟수 제한이 있는 항목은 같은 대상자로 정해진 횟수까지만 지원됩니다.</p>
 
 <section class="card">
   <h2>규정 원문</h2>
@@ -19,8 +19,15 @@
   {% endif %}
 </section>
 
+{% for name, desc, items in groups %}
 <section class="card">
-  <h2>규정표</h2>
-  {{ rule_table(rules) }}
+  <div class="page-head">
+    <h2>{{ name }} <span class="muted small">{{ desc }}</span></h2>
+    <a class="btn small" href="{{ url_for('employee.apply_new', type=name) }}">{{ name }} 신청</a>
+  </div>
+  {{ rule_table(items) }}
 </section>
+{% else %}
+<section class="card">{{ rule_table([]) }}</section>
+{% endfor %}
 {% endblock %}

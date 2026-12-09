@@ -560,7 +560,7 @@ def department_delete(dept_id):
 APP_SORTS = {
     "submitted": ("신청순 (먼저 낸 것부터)", "a.submitted_at ASC, a.id ASC"),
     "recent": ("최신 신청순", "a.submitted_at DESC, a.id DESC"),
-    "event": ("경조사 발생일순", "a.event_date ASC, a.id ASC"),
+    "event": ("발생일순", "a.event_date ASC, a.id ASC"),
     "amount": ("금액 큰 순", "a.amount DESC, a.id ASC"),
 }
 # 묶어 보기: 키 → (이름, 묶는 값 SQL, 행에서 묶음 이름 꺼내기)
@@ -568,7 +568,8 @@ APP_GROUPS = {
     "": ("묶지 않음", None, None),
     "company": ("고객사별", "c.name", lambda r: r["company_name"] or "-"),
     "status": ("상태별", "a.status", lambda r: S.STATUS_LABELS[r["status"]]),
-    "category": ("경조 구분별", "p.category", lambda r: r["category"] or "-"),
+    "benefit": ("복리후생 종류별", "p.benefit_type", lambda r: r["benefit_type"] or "-"),
+    "category": ("지원 항목별", "p.category", lambda r: r["category"] or "-"),
     "dept": ("부서별", "d.name", lambda r: r["dept_name"] or "-"),
 }
 
@@ -784,7 +785,11 @@ def _read_rule_form():
     codes = [c for c in f.getlist("relations") if c in R.LABELS]
     max_count = S.parse_int(f.get("max_count"), 0)
     tenure = S.parse_int(f.get("min_tenure_months"), 0)
+    benefit_type = f.get("benefit_type", "경조사").strip()
+    amount_mode = f.get("amount_mode", "FIXED")
     rule = {
+        "benefit_type": benefit_type if benefit_type in R.BENEFIT_NAMES else "기타",
+        "amount_mode": amount_mode if amount_mode in R.AMOUNT_MODES else "FIXED",
         "category": f.get("category", "").strip()[:30],
         "relations": R.join_codes(codes),
         "amount": S.parse_int(f.get("amount"), 0),
@@ -796,11 +801,11 @@ def _read_rule_form():
     rule["target"] = R.relations_label(rule["relations"])
     errors = []
     if not rule["category"]:
-        errors.append("경조 구분을 입력해 주세요.")
+        errors.append("지원 항목 이름을 입력해 주세요.")
     if not codes:
         errors.append("지원 대상 관계를 1개 이상 골라 주세요.")
     if rule["amount"] <= 0:
-        errors.append("지원 금액을 1 이상 입력해 주세요.")
+        errors.append("지원 금액(실비는 한도)을 1 이상 입력해 주세요.")
     return rule, errors
 
 
@@ -813,19 +818,23 @@ def policies():
         for e in errors:
             flash(e, "error")
         if not errors:
-            db.execute("""INSERT INTO event_policy (company_id, category, target, amount, required_docs, relations,
-                                                    max_count, min_tenure_months, article_ref)
-                          VALUES (?,?,?,?,?,?,?,?,?)""",
-                       (cid, rule["category"], rule["target"], rule["amount"], rule["required_docs"],
-                        rule["relations"], rule["max_count"], rule["min_tenure_months"], rule["article_ref"]))
-            audit("POLICY_CREATE", f"{g.company['name']}/{rule['category']}/{rule['target']}",
-                  f"{rule['amount']:,}원")
+            db.execute("""INSERT INTO event_policy (company_id, benefit_type, category, target, amount, amount_mode,
+                                                    required_docs, relations, max_count, min_tenure_months,
+                                                    article_ref)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                       (cid, rule["benefit_type"], rule["category"], rule["target"], rule["amount"],
+                        rule["amount_mode"], rule["required_docs"], rule["relations"], rule["max_count"],
+                        rule["min_tenure_months"], rule["article_ref"]))
+            audit("POLICY_CREATE", f"{g.company['name']}/{rule['benefit_type']}/{rule['category']}/{rule['target']}",
+                  R.amount_label(rule))
             flash("규정 항목을 추가했습니다.", "success")
         return redirect(url_for("admin.policies"))
     rows = db.execute("SELECT * FROM event_policy WHERE company_id=? ORDER BY is_active DESC, category, id",
                       (cid,)).fetchall()
+    rows = sorted((R.rule_view(r) for r in rows), key=lambda r: R.benefit_order(r["benefit_type"]))
     docs = db.execute("SELECT * FROM regulation_doc WHERE company_id=? ORDER BY id DESC", (cid,)).fetchall()
-    return render_template("admin/policies.html", rows=[R.rule_view(r) for r in rows],
+    return render_template("admin/policies.html", rows=rows, groups=R.by_type(rows),
+                           benefit_types=R.BENEFIT_TYPES, amount_modes=R.AMOUNT_MODES,
                            event_limit=S.event_limit(db, cid), relation_groups=R.grouped(),
                            docs=docs, current_doc=next((d for d in docs if d["is_current"]), None))
 
@@ -841,7 +850,7 @@ def event_limit_update():
         old = S.event_limit(db, cid)
         S.set_setting(db, S.limit_key(cid), new)
         audit("LIMIT_UPDATE", f"{g.company['name']}/EVENT_ANNUAL_LIMIT", f"{old:,}원 → {new:,}원")
-        flash(f"{g.company['name']} 직원 1인당 연간 경조사 총 지원가능 금액을 {new:,}원으로 바꿨습니다.", "success")
+        flash(f"{g.company['name']} 직원 1인당 연간 복리후생 총 지원가능 금액을 {new:,}원으로 바꿨습니다.", "success")
     return redirect(url_for("admin.policies"))
 
 
@@ -859,10 +868,12 @@ def policy_update(policy_id):
             for e in errors:
                 flash(e, "error")
             return redirect(url_for("admin.policies"))
-        db.execute("""UPDATE event_policy SET category=?, target=?, relations=?, amount=?, required_docs=?,
-                             max_count=?, min_tenure_months=?, article_ref=?, is_active=? WHERE id=?""",
-                   (rule["category"], rule["target"], rule["relations"], rule["amount"], rule["required_docs"],
-                    rule["max_count"], rule["min_tenure_months"], rule["article_ref"], is_active, policy_id))
+        db.execute("""UPDATE event_policy SET benefit_type=?, category=?, target=?, relations=?, amount=?,
+                             amount_mode=?, required_docs=?, max_count=?, min_tenure_months=?, article_ref=?,
+                             is_active=? WHERE id=?""",
+                   (rule["benefit_type"], rule["category"], rule["target"], rule["relations"], rule["amount"],
+                    rule["amount_mode"], rule["required_docs"], rule["max_count"], rule["min_tenure_months"],
+                    rule["article_ref"], is_active, policy_id))
         amount, label = rule["amount"], f"{rule['category']}/{rule['target']}"
     else:
         amount = S.parse_int(request.form.get("amount"), 0)

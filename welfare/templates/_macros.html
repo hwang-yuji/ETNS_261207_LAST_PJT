@@ -8,7 +8,7 @@
 {% set pct = ((used / u.limit * 100) if u.limit else 100)|round(0, 'floor')|int %}
 <div class="limit {{ 'limit-empty' if u.remaining <= 0 else '' }}" data-remaining="{{ u.remaining }}">
   <div class="limit-head">
-    <strong>{{ title or (u.year ~ '년 경조사 지원 현황' if is_event else '복지포인트 현황') }}</strong>
+    <strong>{{ title or (u.year ~ '년 복리후생 지원 현황' if is_event else '복지포인트 현황') }}</strong>
     <span class="muted small">{{ '직원 1인당 연간 한도' if is_event else '잔액 기준' }}</span>
   </div>
   <dl class="limit-grid">
@@ -98,11 +98,11 @@
 {% macro rule_table(rules) -%}
 {% if rules %}
 <table class="rule-table">
-  <thead><tr><th>구분</th><th>지원 대상</th><th>지원 금액</th><th>조건</th><th>필수 증빙</th><th>근거 조항</th></tr></thead>
+  <thead><tr><th>종류</th><th>지원 항목</th><th>지원 대상</th><th>지원 금액</th><th>조건</th><th>필수 증빙</th><th>근거 조항</th></tr></thead>
   <tbody>
   {% for r in rules %}
     <tr>
-      <td>{{ r.category }}</td><td>{{ r.relation_label }}</td><td>{{ r.amount|won }}원</td>
+      <td class="small">{{ r.benefit_type }}</td><td>{{ r.category }}</td><td>{{ r.relation_label }}</td><td>{{ r.amount_label }}</td>
       <td class="small">{{ r.conditions|join(', ') or '-' }}</td>
       <td class="small">{{ r.required_docs or '-' }}</td>
       <td class="small">{{ r.article_ref or '-' }}</td>

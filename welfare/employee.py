@@ -49,14 +49,20 @@ def notifications_read():
 # ---------------------------------------------------------------- 신청서 작성/수정
 def _form_page(form, app_row=None, attachments=(), status=200):
     db = get_db()
-    policies = R.active_rules(db, g.user["company_id"])
+    all_rules = R.active_rules(db, g.user["company_id"])
+    kind = form.get("benefit_type") or ""
+    if not kind and form.get("policy_id"):
+        kind = next((r["benefit_type"] for r in all_rules if r["id"] == form["policy_id"]), "")
+    policies = [r for r in all_rules if r["benefit_type"] == kind] if kind else all_rules
+    form = dict(form, benefit_type=kind)
     exclude = app_row["id"] if app_row else 0
     ev = S.parse_date(form.get("event_date"))
     selected = form.get("beneficiary") or (
         "self" if form.get("beneficiary_relation") == "SELF" else str(form.get("beneficiary_id") or ""))
     return render_template(
         "employee/apply_form.html", form=form, app=app_row, attachments=attachments,
-        policies=policies, regulation_doc=R.current_doc(db, g.user["company_id"]),
+        policies=policies, benefit_desc=R.BENEFIT_DESC.get(kind, ""),
+        other_types=[t for t, _, _ in R.by_type(all_rules) if t != kind], regulation_doc=R.current_doc(db, g.user["company_id"]),
         family=F.members_of(db, g.user["id"]), selected_beneficiary=selected,
         selected_partner=form.get("partner") or str(form.get("partner_id") or ""),
         event_usage=S.event_usage(db, g.user["id"], (ev or date.today()).year, exclude),
@@ -75,9 +81,10 @@ def _save_application(app_row=None):
     submit = f.get("action") == "submit"
     today = date.today()
 
-    # 경조사만 신청할 수 있다 (복지포인트 신청은 없앴음)
+    # 복리후생 신청은 모두 회사 규정표 항목(event_policy)으로 한다 (예전 복지포인트 신청은 없앴음)
     form = {
         "app_type": "EVENT",
+        "benefit_type": f.get("benefit_type", "").strip(),
         "policy_id": S.parse_int(f.get("policy_id")),
         "welfare_item": None,
         "event_date": f.get("event_date") or None,
@@ -105,11 +112,11 @@ def _save_application(app_row=None):
         member = db.execute("SELECT * FROM family_member WHERE id=? AND user_id=? AND is_active=1",
                             (S.parse_int(form["beneficiary"], 0), uid)).fetchone()
         if member is None:
-            errors.append("경조 대상자를 다시 골라 주세요.")
+            errors.append("지원 대상자를 다시 골라 주세요.")
         else:
             form["beneficiary_id"], form["beneficiary_relation"] = member["id"], member["relation"]
     elif submit:
-        errors.append("경조 대상자를 골라 주세요. 목록에 없는 가족은 인사 담당자에게 등록을 요청하세요.")
+        errors.append("지원 대상자를 골라 주세요. 목록에 없는 가족은 인사 담당자에게 등록을 요청하세요.")
     if form["partner"]:
         partner = db.execute(
             "SELECT id FROM family_member WHERE id=? AND user_id=? AND relation='SPOUSE' AND is_active=1",
@@ -125,20 +132,32 @@ def _save_application(app_row=None):
             policy = db.execute("SELECT * FROM event_policy WHERE id=? AND is_active=1 AND company_id=?",
                                 (form["policy_id"], g.user["company_id"])).fetchone()
         if policy is None:
-            errors.append("경조사 구분을 선택해 주세요.")
+            errors.append("지원 항목을 선택해 주세요.")
+        elif policy["amount_mode"] == "ACTUAL":
+            # 실비: 직원이 실제 쓴 금액을 적고, 규정표 금액이 1회 한도
+            form["amount"] = S.parse_int(f.get("amount"), 0)
+            if form["amount"] <= 0 and submit:
+                errors.append("실제 사용한 금액(신청 금액)을 입력해 주세요.")
+            elif form["amount"] < 0:
+                form["amount"] = 0
+            elif form["amount"] > policy["amount"]:
+                errors.append(f"'{policy['category']}'은(는) 1회 {policy['amount']:,}원까지 지원합니다. "
+                              f"신청 금액을 {policy['amount']:,}원 이하로 입력해 주세요.")
         else:
             form["amount"] = policy["amount"]
+        if policy is not None:
+            form["benefit_type"] = policy["benefit_type"]
         if ev is None and not form["event_date"]:
-            errors.append("경조사 발생일을 입력해 주세요.")
+            errors.append("발생일(사용·납입일)을 입력해 주세요.")
         elif ev is not None and (today - ev).days > cfg["EVENT_DEADLINE_DAYS"]:
-            errors.append(f"경조사 발생일로부터 {cfg['EVENT_DEADLINE_DAYS']}일이 지나 신청할 수 없습니다.")
+            errors.append(f"발생일(사용·납입일)로부터 {cfg['EVENT_DEADLINE_DAYS']}일이 지나 신청할 수 없습니다.")
         if policy is not None and ev is not None:
             dup = db.execute(
                 """SELECT id FROM application WHERE user_id=? AND policy_id=? AND event_date=?
                    AND status NOT IN ('REJECTED','CANCELED') AND id != ?""",
                 (uid, policy["id"], ev.isoformat(), app_row["id"] if app_row else 0)).fetchone()
             if dup:
-                errors.append(f"같은 경조사 신청이 이미 있습니다. (신청번호 {dup['id']})")
+                errors.append(f"같은 항목·같은 날짜의 신청이 이미 있습니다. (신청번호 {dup['id']})")
             elif submit:
                 usage = S.event_usage(db, uid, ev.year, app_row["id"] if app_row else 0)
                 if form["amount"] > usage["remaining"]:
@@ -274,7 +293,11 @@ def apply_check():
 def apply_new():
     if request.method == "POST":
         return _save_application()
-    return _form_page({"app_type": "EVENT"})
+    kind = request.args.get("type", "").strip()
+    if not kind:
+        rules = R.active_rules(get_db(), g.user["company_id"])
+        return render_template("employee/apply_choose.html", groups=R.by_type(rules))
+    return _form_page({"app_type": "EVENT", "benefit_type": kind})
 
 
 def _own_application(app_id):
@@ -308,7 +331,7 @@ def application_edit(app_id):
         flash("임시저장 또는 보완요청 상태에서만 수정할 수 있습니다.", "error")
         return redirect(url_for("employee.application_detail", app_id=app_id))
     if row["app_type"] != "EVENT":
-        flash("복지포인트 신청은 더 이상 수정할 수 없습니다. 취소 후 경조사로 다시 신청해 주세요.", "error")
+        flash("예전 복지포인트 신청은 더 이상 수정할 수 없습니다. 취소 후 복리후생 신청으로 다시 신청해 주세요.", "error")
         return redirect(url_for("employee.application_detail", app_id=app_id))
     if request.method == "POST":
         return _save_application(row)
@@ -451,10 +474,10 @@ def returned_preview(rf_id):
 @bp.route("/regulations")
 @employee_required
 def regulations():
-    """우리 회사 경조사 규정표와 규정 원문."""
+    """우리 회사 복리후생 규정표(종류별)와 규정 원문."""
     db = get_db()
     cid = g.user["company_id"]
-    return render_template("employee/regulations.html", rules=R.active_rules(db, cid),
+    return render_template("employee/regulations.html", groups=R.by_type(R.active_rules(db, cid)),
                            doc=R.current_doc(db, cid))
 
 

@@ -1,4 +1,4 @@
-"""경조사 신청 예시 사례 넣기 (관리자 심사 연습용).
+"""복리후생(경조사·학자금·자기계발 등) 신청 예시 사례 넣기 (관리자 심사 연습용).
 
 여러 부서·직급의 예시 임직원과 경조사 신청 사례를 만듭니다. 다시 실행하면 없는 사례만 넣고,
 심사 대기 중인 사례가 반송(보완요청)·반려로 바뀌었으면 그 처리만 반영합니다.
@@ -437,6 +437,7 @@ FAMILY = {
     "S2707": [("wife", "SPOUSE", "문하린", "1992-12-01", True),
               ("w_uncle", "SPOUSE_UNCLE_AUNT", "윤기석", "1955-01-30", True)],
     "S2708": [("mother", "PARENT", "피정민", "1966-04-04", True)],
+    "S2609": [("son", "CHILD", "오시우", "2006-05-17", True)],
 }
 
 RRN_AUTO_RETURN = ("서류에서 가려지지 않은 주민등록번호 뒷자리가 확인되어 파일을 저장하지 않았습니다. "
@@ -520,6 +521,25 @@ RULE_CASES = [
                                      "Mother: PI JEONGMIN (1966-04-04)"])],
         "point": "규정 점검 · 근속 1년 이상 조건 (입사 2026-09) — '근속 조건' 차단",
     },
+    # 경조사 말고 다른 복리후생 (실비: 한도 안에서 실제 금액)
+    {
+        "emp": "S2609", "policy": ("자녀 대학 등록금", "자녀"), "event_date": "2026-11-20", "who": "son",
+        "amount": 1_850_000, "status": "SUBMITTED", "submitted_at": "2026-12-01 10:02:11",
+        "reason": "자녀 2학기 등록금 납입(2026-11-20). 등록금 납입증명서와 가족관계증명서 첨부.",
+        "docs": [("등록금납입증명서.pdf", ["[SAMPLE] Tuition Payment Certificate", "Student: OH SIWOO",
+                                       "Amount paid: KRW 1,850,000", "Date: 2026-11-20"]),
+                 ("가족관계증명서.pdf", ["[SAMPLE] Family Relation Certificate", "Principal: OH JUNSEO",
+                                     "Child: OH SIWOO (2006-05-17)"])],
+        "point": "학자금 · 실비 1,850,000원 (한도 2,000,000원) — 납입증명서 금액과 일치하는지 확인",
+    },
+    {
+        "emp": "S2702", "policy": ("교육·도서비", "본인"), "event_date": "2026-11-26", "who": "self",
+        "amount": 128_000, "status": "SUBMITTED", "submitted_at": "2026-12-03 15:40:09",
+        "reason": "정보처리기사 실기 대비 온라인 강의 수강료(2026-11-26). 영수증 첨부.",
+        "docs": [("수강료영수증.pdf", ["[SAMPLE] Receipt", "Course: Engineer Information Processing",
+                                    "Amount: KRW 128,000", "Date: 2026-11-26"])],
+        "point": "자기계발 · 실비 128,000원 (한도 300,000원) — 영수증 금액 확인",
+    },
 ]
 
 
@@ -550,7 +570,18 @@ def masked_preview_png(width=360, height=240):
 
 
 def seed_rules(db, company_ids):
-    """규정표 빈칸 채우기와 회사별 추가 규정."""
+    """규정표 빈칸 채우기, 경조사 외 복리후생 기본 항목, 회사별 추가 규정."""
+    from welfare.db import DEFAULT_BENEFITS
+    from welfare.regulations import join_codes, parse_target
+
+    for cname, cid in company_ids.items():
+        if not db.execute("SELECT 1 FROM event_policy WHERE company_id=? AND benefit_type != '경조사'",
+                          (cid,)).fetchone():
+            db.executemany(
+                """INSERT INTO event_policy (company_id, benefit_type, category, target, amount, required_docs,
+                                             amount_mode, relations) VALUES (?,?,?,?,?,?,?,?)""",
+                [(cid, *b, join_codes(parse_target(b[2]))) for b in DEFAULT_BENEFITS])
+            print(f"  {cname} 복리후생 기본 항목 추가: " + ", ".join(b[0] for b in DEFAULT_BENEFITS))
     for cname, rules in RULE_SETTINGS.items():
         for (cat, target), values in rules.items():
             for col, val in values.items():
@@ -596,7 +627,9 @@ def seed_rule_cases(db, storage, S, admin_id, company_ids, user_ids, user_compan
         if db.execute("SELECT 1 FROM application WHERE user_id=? AND policy_id=? AND event_date=?",
                       (uid, pol["id"], c["event_date"])).fetchone():
             continue
-        title = f"경조사 · {c['policy'][0]}({c['policy'][1]})"
+        kind = db.execute("SELECT benefit_type FROM event_policy WHERE id=?", (pol["id"],)).fetchone()[0]
+        title = f"{kind} · {c['policy'][0]}({c['policy'][1]})"
+        amount = c.get("amount", pol["amount"])
         if c["who"] == "self":
             ben_id, ben_rel = None, "SELF"
         else:
@@ -608,7 +641,7 @@ def seed_rule_cases(db, storage, S, admin_id, company_ids, user_ids, user_compan
                                         reject_reason, reviewer_id, submitted_at, reviewed_at, created_at,
                                         beneficiary_id, beneficiary_relation, partner_id)
                VALUES (?, 'EVENT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (uid, pol["id"], c["event_date"], pol["amount"], c["reason"], c["status"], c.get("reject_reason"),
+            (uid, pol["id"], c["event_date"], amount, c["reason"], c["status"], c.get("reject_reason"),
              admin_id if c["status"] == "APPROVED" else None, c["submitted_at"], c.get("reviewed_at"),
              c["submitted_at"], ben_id, ben_rel, partner_id)).lastrowid
         for name, lines in c["docs"]:
@@ -632,7 +665,7 @@ def seed_rule_cases(db, storage, S, admin_id, company_ids, user_ids, user_compan
         if c["status"] == "APPROVED":
             db.execute("""INSERT INTO point_ledger (user_id, amount, tx_type, application_id, memo,
                                                     created_by, created_at) VALUES (?,?,'EVENT_PAY',?,?,?,?)""",
-                       (uid, pol["amount"], app_id, title, admin_id, c["reviewed_at"]))
+                       (uid, amount, app_id, title, admin_id, c["reviewed_at"]))
         elif c["status"] == "SUBMITTED":
             who = next(e[1] for e in EMPLOYEES if e[0] == c["emp"])
             S.notify_admins(db, f"{who}님의 신청 접수 (신청번호 {app_id})", f"/admin/applications/{app_id}")

@@ -1,8 +1,15 @@
 {% extends "base.html" %}
 {% from "_macros.html" import csrf, attachment_list, status_badge, limit_box, rule_table %}
-{% block title %}{{ '신청서 수정' if app else '경조사 신청하기' }}{% endblock %}
+{% block title %}{{ '신청서 수정' if app else (form.benefit_type or '복리후생') ~ ' 신청하기' }}{% endblock %}
 {% block content %}
-<h1>{{ '신청서 수정 (신청번호 ' ~ app.id ~ ')' if app else '경조사 신청하기' }} {% if app %}{{ status_badge(app.status) }}{% endif %}</h1>
+<h1>{{ '신청서 수정 (신청번호 ' ~ app.id ~ ')' if app else (form.benefit_type or '복리후생') ~ ' 신청하기' }} {% if app %}{{ status_badge(app.status) }}{% endif %}</h1>
+{% if not app %}
+<p class="kind-switch small">
+  <a href="{{ url_for('employee.apply_new') }}">‹ 종류 다시 고르기</a>
+  {% if benefit_desc %}<span class="muted">{{ form.benefit_type }}: {{ benefit_desc }}</span>{% endif %}
+  {% for t in other_types %}<a class="chip" href="{{ url_for('employee.apply_new', type=t) }}">{{ t }}</a>{% endfor %}
+</p>
+{% endif %}
 
 <p class="muted">처음 신청한다면 <a href="{{ url_for('employee.guide') }}">신청 전 자가 점검</a>에서 자주 반송되는 사유를 먼저 확인하세요.</p>
 
@@ -14,28 +21,33 @@
       data-check-url="{{ url_for('employee.apply_check') }}" data-app-id="{{ app.id if app else 0 }}">
   {{ csrf() }}
   <input type="hidden" name="app_type" value="EVENT">
+  <input type="hidden" name="benefit_type" value="{{ form.benefit_type or '' }}">
 
   {{ limit_box(event_usage) }}
   <details class="rule-box">
-    <summary>우리 회사 경조사 규정 보기 <span class="muted small">(지원 대상 관계·조건·근거 조항)</span></summary>
+    <summary>우리 회사 {{ form.benefit_type or '복리후생' }} 규정 보기 <span class="muted small">(지원 대상 관계·금액·조건·근거 조항)</span></summary>
     {% if regulation_doc %}
     <p class="small">규정 원문: <a href="{{ url_for('employee.regulation_doc', doc_id=regulation_doc.id) }}" target="_blank" rel="noopener">{{ regulation_doc.title }} ↗</a></p>
     {% endif %}
     {{ rule_table(policies) }}
-    <p class="muted small">표에 없는 관계는 지원 대상이 아닙니다. 같은 대상자에 대해 이미 지원받은 경조사는 다시 신청할 수 없습니다.</p>
+    <p class="muted small">표에 없는 관계는 지원 대상이 아닙니다. 횟수 제한이 있는 항목은 같은 대상자로 정해진 횟수까지만 지원됩니다.</p>
   </details>
-  <label>경조사 구분
+  <label>지원 항목
     <select name="policy_id" id="policy">
       <option value="">선택하세요</option>
       {% for p in policies %}
-      <option value="{{ p.id }}" data-amount="{{ p.amount }}" data-docs="{{ p.required_docs or '' }}"
+      <option value="{{ p.id }}" data-amount="{{ p.amount }}" data-actual="{{ 1 if p.is_actual else 0 }}"
+        data-docs="{{ p.required_docs or '' }}"
         data-cond="{{ p.conditions|join(', ') }}" data-article="{{ p.article_ref or '' }}"
-        {{ 'selected' if form.policy_id == p.id }}>{{ p.category }} - {{ p.relation_label }} ({{ p.amount|won }}원)</option>
+        {{ 'selected' if form.policy_id == p.id }}>{% if not form.benefit_type %}[{{ p.benefit_type }}] {% endif %}{{ p.category }} - {{ p.relation_label }} ({{ p.amount_label }})</option>
       {% endfor %}
     </select>
   </label>
   <p class="hint" id="policy-info"></p>
-  <label>경조 대상자
+  <label id="amount-field">신청 금액(원) <span class="muted small" id="amount-cap">(영수증에 적힌 실제 금액 · 한도 안에서)</span>
+    <input type="number" name="amount" id="amount" min="1" step="1" value="{{ form.amount if form.amount else '' }}">
+  </label>
+  <label>지원 대상자
     <select name="beneficiary" id="beneficiary">
       <option value="">선택하세요</option>
       <option value="self" {{ 'selected' if selected_beneficiary == 'self' }}>본인</option>
@@ -54,11 +66,11 @@
     </select>
   </label>
   <div class="rule-check" id="rule-check" hidden aria-live="polite"></div>
-  <label>발생일 <span class="muted small">(발생일로부터 {{ deadline_days }}일 안에 신청)</span>
+  <label>발생일 · 사용(납입)일 <span class="muted small">(그날로부터 {{ deadline_days }}일 안에 신청)</span>
     <input type="date" name="event_date" value="{{ form.event_date or '' }}">
   </label>
 
-  <label>사유·내용<textarea name="reason" rows="3" maxlength="1000" placeholder="예: 본인 결혼(2026-11-28), 청첩장 첨부">{{ form.reason or '' }}</textarea></label>
+  <label>사유·내용<textarea name="reason" rows="3" maxlength="1000" placeholder="예: 본인 결혼(2026-11-28), 청첩장 첨부 / 자녀 1학기 등록금 납입(2026-03-02)">{{ form.reason or '' }}</textarea></label>
 
   <label>증빙 서류 <span class="muted small">(PDF·JPG·PNG, 파일당 10MB, 최대 {{ max_files }}개 · 주민등록번호 뒷자리는 가려서 올려 주세요)</span>
     <input type="file" name="files" multiple accept=".pdf,.jpg,.jpeg,.png">
@@ -95,20 +107,32 @@
   const info = document.getElementById('policy-info');
   const warn = document.getElementById('limit-warn');
   const submitBtn = document.getElementById('submit-btn');
+  const amountField = document.getElementById('amount-field');
+  const amountInput = document.getElementById('amount');
+  const amountCap = document.getElementById('amount-cap');
   function sync() {
     const opt = policy.selectedOptions[0];
+    const actual = !!(opt && opt.value && opt.dataset.actual === '1');
+    const cap = opt && opt.value ? Number(opt.dataset.amount) : 0;
+    amountField.hidden = !actual;
+    amountInput.disabled = !actual;
+    amountInput.max = actual ? cap : '';
+    amountCap.textContent = actual ? '(영수증에 적힌 실제 금액 · 1회 한도 ' + cap.toLocaleString() + '원)' : '';
     info.textContent = opt && opt.value
-      ? '지원 금액: ' + Number(opt.dataset.amount).toLocaleString() + '원 · 필수 증빙: ' + (opt.dataset.docs || '-') +
+      ? (actual ? '실비 지원 · 1회 한도: ' : '지원 금액: ') + cap.toLocaleString() + '원 · 필수 증빙: ' + (opt.dataset.docs || '-') +
         (opt.dataset.cond ? ' · 조건: ' + opt.dataset.cond : '') +
         (opt.dataset.article ? ' · 근거: ' + opt.dataset.article : '')
       : '';
     // 남은 금액을 넘으면 미리 안내하고 제출 버튼을 막는다 (최종 판단은 서버가 한다)
     const box = form.querySelector('.limit');
     const remaining = box ? Number(box.dataset.remaining) : Infinity;
-    const amount = opt && opt.value ? Number(opt.dataset.amount) : 0;
-    const over = amount > 0 && amount > remaining;
+    const amount = !(opt && opt.value) ? 0 : actual ? Number(amountInput.value || 0) : cap;
+    const overCap = actual && amount > cap;
+    const over = overCap || (amount > 0 && amount > remaining);
     warn.hidden = !over;
-    warn.textContent = over
+    warn.textContent = overCap
+      ? '신청 금액이 이 항목의 1회 한도(' + cap.toLocaleString() + '원)를 넘습니다.'
+      : over
       ? '지원 범위를 초과하여 지원할 수 없습니다. 신청 금액 ' + amount.toLocaleString() +
         '원이 남은 금액 ' + remaining.toLocaleString() + '원보다 많습니다.'
       : '';

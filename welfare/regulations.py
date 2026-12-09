@@ -1,6 +1,7 @@
-"""회사별 경조사 규정: 관계 코드, 규정표 항목 해석, 규정 문서.
+"""회사별 복리후생 규정: 복리후생 종류, 관계 코드, 규정표 항목 해석, 규정 문서.
 
-규정표(event_policy) 한 줄 = 경조 구분 × 지원 대상 관계(여러 개) × 금액·조건.
+규정표(event_policy) 한 줄 = 복리후생 종류(경조사·학자금·의료비 …) × 지원 항목 × 지원 대상 관계(여러 개)
+× 금액(정액 또는 실비 한도)·조건.
 관계는 자유 문자열 대신 아래 코드로 저장한다. 그래야 "숙부까지만 지원하는데 배우자 숙부를 신청" 같은
 대상 여부를 시스템이 판정할 수 있다. (판정 자체는 다음 단계: 가족관계 등록 후)
 """
@@ -27,6 +28,21 @@ RELATIONS = [
     ("SPOUSE_UNCLE_AUNT", "배우자 숙부·고모·이모", "배우자 가족"),
 ]
 LABELS = {code: label for code, label, _ in RELATIONS}
+
+# 복리후생 종류 (화면에 보이는 순서) — 이름, 한 줄 설명
+BENEFIT_TYPES = [
+    ("경조사", "결혼·출산·조의·회갑 등 경조금"),
+    ("학자금", "본인·자녀 등록금과 학비"),
+    ("의료비", "입원·수술 등 의료비 실비"),
+    ("자기계발", "교육·자격증·도서 비용"),
+    ("건강검진", "종합건강검진 지원"),
+    ("주거·생활", "주거·이사·생활 안정 지원"),
+    ("휴양·여가", "휴양시설·여가 활동 지원"),
+    ("기타", "회사가 정한 그 밖의 복리후생"),
+]
+BENEFIT_NAMES = [name for name, _ in BENEFIT_TYPES]
+BENEFIT_DESC = dict(BENEFIT_TYPES)
+AMOUNT_MODES = {"FIXED": "정액", "ACTUAL": "실비(한도 안에서 실제 금액)"}
 CODES = [code for code, _, _ in RELATIONS]
 
 # 예전 '대상' 문자열 → 관계 코드 (기존 기준표를 옮길 때 사용)
@@ -95,14 +111,35 @@ def rule_view(rule):
     d["relation_codes"] = split_codes(rule["relations"])
     d["relation_label"] = relations_label(rule["relations"]) or rule["target"]
     d["conditions"] = conditions(rule)
+    d["benefit_type"] = rule["benefit_type"] or "경조사"
+    d["is_actual"] = rule["amount_mode"] == "ACTUAL"
+    d["amount_label"] = amount_label(rule)
     return d
+
+
+def amount_label(rule):
+    """'500,000원' 또는 '실비 · 한도 300,000원'"""
+    won = f"{int(rule['amount'] or 0):,}원"
+    return f"실비 · 한도 {won}" if rule["amount_mode"] == "ACTUAL" else won
+
+
+def benefit_order(name):
+    return BENEFIT_NAMES.index(name) if name in BENEFIT_NAMES else len(BENEFIT_NAMES)
+
+
+def by_type(rules):
+    """[(종류, 설명, [규정 항목, ...]), ...] — 종류 순서대로"""
+    groups = {}
+    for r in rules:
+        groups.setdefault(r["benefit_type"], []).append(r)
+    return [(name, BENEFIT_DESC.get(name, ""), groups[name]) for name in sorted(groups, key=benefit_order)]
 
 
 def active_rules(db, company_id):
     rows = db.execute(
         "SELECT * FROM event_policy WHERE is_active=1 AND company_id=? ORDER BY category, id",
         (company_id,)).fetchall()
-    return [rule_view(r) for r in rows]
+    return sorted((rule_view(r) for r in rows), key=lambda r: benefit_order(r["benefit_type"]))
 
 
 # ---------------------------------------------------------------- 규정 문서 (원문 PDF)

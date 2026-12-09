@@ -3,7 +3,7 @@
 {% block title %}회사 관리{% endblock %}
 {% block content %}
 <h1>회사 관리</h1>
-<p class="muted">회사마다 조직원·부서·경조사 기준·연간 지원 한도를 따로 관리합니다. 위쪽 회사 탭을 눌러 회사를 바꿉니다.</p>
+<p class="muted">회사마다 조직원·부서·복리후생 규정·연간 지원 한도를 따로 관리합니다. 위쪽 회사 탭을 눌러 회사를 바꿉니다.</p>
 
 <section class="card">
   <table>
@@ -31,7 +31,7 @@
 <form method="post" class="card form">
   {{ csrf() }}
   <h2>회사 추가</h2>
-  <p class="muted small">추가하면 기본 부서(경영지원팀·인사팀·개발팀·영업팀)와 기본 경조사 기준이 함께 만들어집니다. 추가한 뒤 회사 탭에서 바꿀 수 있습니다.</p>
+  <p class="muted small">추가하면 기본 부서(경영지원팀·인사팀·개발팀·영업팀)와 기본 복리후생 규정표(경조사·학자금·의료비·자기계발·건강검진)가 함께 만들어집니다. 추가한 뒤 회사 탭에서 바꿀 수 있습니다.</p>
   <div class="filters">
     <input name="name" placeholder="예: 삼트너스" maxlength="50" required>
     <button class="btn primary">추가</button>

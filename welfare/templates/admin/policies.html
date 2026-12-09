@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import csrf %}
-{% block title %}경조사 규정{% endblock %}
+{% block title %}복리후생 규정{% endblock %}
 
 {% macro relation_picker(selected=()) -%}
 <div class="relation-picker">
@@ -17,8 +17,16 @@
 
 {% macro rule_fields(p=none) -%}
 <div class="grid2">
-  <label>경조 구분<input name="category" value="{{ p.category if p else '' }}" placeholder="예: 조의" required></label>
-  <label>지원 금액(원)<input type="number" name="amount" value="{{ p.amount if p else '' }}" min="1" step="1" required></label>
+  <label>복리후생 종류
+    <select name="benefit_type">
+      {% for name, desc in benefit_types %}<option value="{{ name }}" {{ 'selected' if (p.benefit_type if p else '경조사') == name }}>{{ name }} — {{ desc }}</option>{% endfor %}
+    </select></label>
+  <label>지원 항목<input name="category" value="{{ p.category if p else '' }}" placeholder="예: 조의, 자녀 대학 등록금" required></label>
+  <label>금액 방식
+    <select name="amount_mode">
+      {% for k, v in amount_modes.items() %}<option value="{{ k }}" {{ 'selected' if (p.amount_mode if p else 'FIXED') == k }}>{{ v }}</option>{% endfor %}
+    </select></label>
+  <label>지원 금액 · 실비는 1회 한도(원)<input type="number" name="amount" value="{{ p.amount if p else '' }}" min="1" step="1" required></label>
   <label>같은 대상자 기준 최대 횟수 <span class="muted small">(비우면 제한 없음)</span>
     <input type="number" name="max_count" value="{{ p.max_count or '' if p else '' }}" min="1" step="1" placeholder="예: 1"></label>
   <label>최소 근속(개월) <span class="muted small">(비우면 조건 없음)</span>
@@ -33,7 +41,7 @@
 {%- endmacro %}
 
 {% block content %}
-<h1>경조사 규정 <span class="muted small">{{ g.company.name }}</span></h1>
+<h1>복리후생 규정 <span class="muted small">{{ g.company.name }}</span></h1>
 
 <section class="card">
   <h2>규정 원문</h2>
@@ -41,12 +49,12 @@
   <p>현재 규정: <a href="{{ url_for('employee.regulation_doc', doc_id=current_doc.id) }}" target="_blank" rel="noopener">{{ current_doc.title }}</a>
      <span class="muted small">{{ current_doc.version or '' }}{% if current_doc.effective_date %} · 시행 {{ current_doc.effective_date }}{% endif %} · {{ current_doc.uploaded_at }} 등록</span></p>
   {% else %}
-  <p class="muted">아직 올린 규정 문서가 없습니다. 고객사에서 받은 경조금 규정(PDF)을 올려 주세요.</p>
+  <p class="muted">아직 올린 규정 문서가 없습니다. 고객사에서 받은 복리후생·경조금 규정(PDF)을 올려 주세요.</p>
   {% endif %}
   <form method="post" action="{{ url_for('admin.regulation_upload') }}" enctype="multipart/form-data" class="form">
     {{ csrf() }}
     <div class="grid2">
-      <label>규정 이름<input name="title" placeholder="예: 경조금 지급규정" required></label>
+      <label>규정 이름<input name="title" placeholder="예: 복리후생 운영규정" required></label>
       <label>개정 차수<input name="version" placeholder="예: 2026년 개정"></label>
       <label>시행일<input type="date" name="effective_date"></label>
       <label>규정 문서(PDF)<input type="file" name="file" accept=".pdf" required></label>
@@ -68,8 +76,8 @@
 
 <form method="post" action="{{ url_for('admin.event_limit_update') }}" class="card form">
   {{ csrf() }}
-  <h2>{{ g.company.name }} 연간 경조사 총 지원가능 금액</h2>
-  <p class="muted small">직원 1인당 한 해(경조사 발생일 기준) 받을 수 있는 경조사 지원금의 합계입니다.
+  <h2>{{ g.company.name }} 연간 복리후생 총 지원가능 금액</h2>
+  <p class="muted small">직원 1인당 한 해(발생일·사용일 기준) 받을 수 있는 복리후생 지원금(경조사 포함 모든 종류)의 합계입니다.
      지원받은 금액과 심사 중 금액을 뺀 나머지만 신청할 수 있고, 넘으면 "지원 범위를 초과하여 지원할 수 없습니다"로 안내됩니다.</p>
   <div class="filters">
     <input type="number" name="limit" value="{{ event_limit }}" min="1" step="1" required> 원
@@ -82,13 +90,15 @@
   <p class="muted small">금액을 바꿔도 이미 접수된 신청 금액은 바뀌지 않습니다. 쓰지 않는 항목은 삭제 대신 '중지'로 바꾸세요.
      직원은 신청 화면과 '우리 회사 규정'에서 사용 중인 항목만 봅니다.</p>
   <table>
-    <thead><tr><th>구분</th><th>지원 대상 관계</th><th>지원 금액</th><th>조건</th><th>근거 조항</th><th>사용</th></tr></thead>
+    <thead><tr><th>지원 항목</th><th>지원 대상 관계</th><th>지원 금액</th><th>조건</th><th>근거 조항</th><th>사용</th></tr></thead>
+    {% for type_name, type_desc, items in groups %}
     <tbody>
-    {% for p in rows %}
+      <tr class="group-row"><th colspan="6">{{ type_name }} <span class="muted small">{{ type_desc }} · {{ items|length }}개 항목</span></th></tr>
+    {% for p in items %}
       <tr class="{{ '' if p.is_active else 'inactive' }}">
         <td>{{ p.category }}</td>
         <td>{% if p.relation_codes %}{{ p.relation_label }}{% else %}<span class="st st-supplement">관계 지정 필요</span> <span class="muted small">{{ p.target }}</span>{% endif %}</td>
-        <td>{{ p.amount|won }}원</td>
+        <td>{{ p.amount_label }}</td>
         <td class="small">{{ p.conditions|join(', ') or '-' }}</td>
         <td class="small">{{ p.article_ref or '-' }}</td>
         <td>{{ '사용' if p.is_active else '중지' }}</td>
@@ -113,6 +123,7 @@
       </tr>
     {% endfor %}
     </tbody>
+    {% endfor %}
   </table>
 </section>
 

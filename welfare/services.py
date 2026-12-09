@@ -16,10 +16,10 @@ STATUS_LABELS = {
     "SUPPLEMENT": "보완요청",
     "CANCELED": "취소됨",
 }
-TYPE_LABELS = {"EVENT": "경조사", "WELFARE": "복지포인트"}
+TYPE_LABELS = {"EVENT": "복리후생", "WELFARE": "복지포인트"}
 TX_LABELS = {
     "ANNUAL_GRANT": "연간 지급",
-    "EVENT_PAY": "경조사 지급",
+    "EVENT_PAY": "복리후생 지급",
     "WELFARE_USE": "복지포인트 사용",
     "ADJUST": "수동 조정",
 }
@@ -32,7 +32,7 @@ PENDING_STATUSES = ("SUBMITTED", "REVIEWING", "SUPPLEMENT")      # 심사 중으
 OVER_LIMIT = "지원 범위를 초과하여 지원할 수 없습니다."
 
 APP_SELECT = """
-SELECT a.*, p.category, p.target, p.required_docs,
+SELECT a.*, p.category, p.target, p.required_docs, p.benefit_type, p.amount_mode,
        u.emp_no, u.name AS user_name, u.company_id, d.name AS dept_name, c.name AS company_name,
        r.name AS reviewer_name,
        fm.name AS beneficiary_name, fm.birth_date AS beneficiary_birth
@@ -48,9 +48,10 @@ LEFT JOIN family_member fm ON fm.id = a.beneficiary_id
 
 def app_title(row):
     if row["app_type"] == "EVENT":
+        kind = (row["benefit_type"] if "benefit_type" in row.keys() else None) or "경조사"
         if row["category"]:
-            return f"경조사 · {row['category']}({row['target']})"
-        return "경조사"
+            return f"{kind} · {row['category']}({row['target']})"
+        return kind
     return f"복지포인트 · {row['welfare_item'] or ''}"
 
 
@@ -102,7 +103,7 @@ def companies(db):
 
 
 def event_usage(db, user_id, year, exclude_app_id=0):
-    """경조사: 발생일 연도 기준 총 지원가능 / 지원받은 / 심사 중 / 남은 금액. (한도는 소속 회사 기준)"""
+    """복리후생(경조사 포함 모든 종류): 발생일 연도 기준 총 지원가능 / 지원받은 / 심사 중 / 남은 금액. (한도는 소속 회사 기준)"""
     row = db.execute(
         f"""SELECT COALESCE(SUM(CASE WHEN status='APPROVED' THEN amount END),0) AS approved,
                    COALESCE(SUM(CASE WHEN status IN {PENDING_STATUSES} THEN amount END),0) AS pending

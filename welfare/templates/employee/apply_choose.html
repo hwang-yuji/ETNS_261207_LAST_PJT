@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}복리후생 신청{% endblock %}
+{% block content %}
+<h1>복리후생 신청</h1>
+<p class="muted">신청할 복리후생 종류를 고르세요. 우리 회사 규정에 있는 종류만 보입니다.
+  자세한 조건은 <a href="{{ url_for('employee.regulations') }}">회사 규정</a>에서 볼 수 있습니다.</p>
+
+{% if groups %}
+<div class="benefit-grid">
+  {% for name, desc, items in groups %}
+  <a class="benefit-card" href="{{ url_for('employee.apply_new', type=name) }}">
+    <span class="benefit-name">{{ name }}</span>
+    <span class="muted small">{{ desc }}</span>
+    <ul class="benefit-items small">
+      {% for r in items[:4] %}<li>{{ r.category }} <span class="muted">· {{ r.relation_label }} · {{ r.amount_label }}</span></li>{% endfor %}
+      {% if items|length > 4 %}<li class="muted">그 밖에 {{ items|length - 4 }}개 항목</li>{% endif %}
+    </ul>
+    <span class="benefit-go">신청하기 ›</span>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted card">아직 등록된 복리후생 규정이 없습니다. 인사 담당자에게 문의하세요.</p>
+{% endif %}
+{% endblock %}

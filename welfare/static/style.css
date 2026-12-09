@@ -379,3 +379,15 @@ tr.group-row th { background: var(--primary-l); text-align: left; font-weight: 7
 .faq-related summary { cursor: pointer; color: var(--soft); font-size: .8rem; margin-top: 6px; }
 .faq-rq { font-weight: 600; margin-top: 8px !important; }
 .footer-note { color: var(--soft); }
+
+/* 복리후생 종류 고르기 */
+.benefit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; margin: 8px 0 24px; }
+.benefit-card { display: flex; flex-direction: column; gap: 6px; padding: 18px; background: #fff; border: 1px solid var(--line);
+  border-radius: 14px; color: var(--text); box-shadow: var(--shadow); transition: border-color .15s, transform .15s; }
+.benefit-card:hover { text-decoration: none; border-color: var(--primary); transform: translateY(-2px); }
+.benefit-name { font-size: 1.15rem; font-weight: 800; }
+.benefit-items { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 3px; }
+.benefit-go { margin-top: auto; padding-top: 8px; color: var(--primary-d); font-weight: 700; font-size: .85rem; }
+.kind-switch { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: -8px 0 14px; }
+.kind-switch .chip { padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--text); background: #fff; }
+.kind-switch .chip:hover { border-color: var(--primary); text-decoration: none; }

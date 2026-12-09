@@ -23,13 +23,13 @@ GUIDE = [
          notice="개인정보 보호를 위해 주민등록번호 뒷자리를 가린 서류로 다시 올려 주세요."),
     dict(key="docs", title="필수서류 누락",
          q="어떤 서류를 내야 하나요? 하나만 내도 되나요?",
-         a="경조사 구분마다 필수 증빙서류가 정해져 있고, 하나라도 빠지면 반송됩니다. 신청 화면에서 경조사 "
+         a="지원 항목마다 필수 증빙서류가 정해져 있고, 하나라도 빠지면 반송됩니다. 신청 화면에서 지원 항목"
            "구분을 고르면 필수 증빙이 보입니다. '또는'으로 적힌 서류는 그중 하나만 내면 됩니다.",
          check="필수 증빙서류를 빠짐없이 첨부했습니다.",
          notice="필수 증빙서류({docs}) 중 빠진 서류가 있습니다. 모두 첨부해 다시 제출해 주세요."),
     dict(key="mismatch", title="서류 불일치",
          q="서류에 적힌 내용과 신청 내용이 조금 달라도 되나요?",
-         a="신청자 이름, 대상자와의 관계, 경조사 날짜가 서류와 같아야 합니다. 발생일은 서류에 적힌 날짜"
+         a="신청자 이름, 대상자와의 관계, 날짜·금액이 서류와 같아야 합니다. 발생일은 서류에 적힌 날짜"
            "(예식일·출생일·사망일 등)로 입력해 주세요.",
          check="서류의 이름·관계·날짜가 신청 내용과 같습니다.",
          notice="증빙서류의 내용(이름·관계·날짜)이 신청 내용과 다릅니다. 확인 후 다시 제출해 주세요."),
@@ -47,31 +47,31 @@ GUIDE = [
          notice="올해 총 지원가능 금액 {limit}원 중 남은 금액을 넘어 지원할 수 없습니다."),
     dict(key="duplicate", title="중복 신청",
          q="반송된 신청을 새로 다시 신청해도 되나요?",
-         a="같은 경조사(같은 구분·같은 날짜)는 한 번만 지원됩니다. 반송된 신청은 새로 신청하지 말고 "
+         a="같은 항목·같은 날짜의 신청은 한 번만 지원됩니다. 반송된 신청은 새로 신청하지 말고 "
            "'내 신청'에서 그 건을 열어 고친 뒤 재제출해 주세요.",
-         check="같은 경조사로 이미 신청하거나 지원받은 건이 없습니다.",
-         notice="같은 경조사로 이미 지원받은 내역이 있어 중복 지원할 수 없습니다."),
+         check="같은 일로 이미 신청하거나 지원받은 건이 없습니다.",
+         notice="같은 일로 이미 지원받은 내역이 있어 중복 지원할 수 없습니다."),
     dict(key="deadline", title="신청 기한 초과",
-         q="경조사가 지난 지 오래됐는데 신청할 수 있나요?",
-         a="경조사 발생일로부터 {deadline}일 안에 신청해야 합니다. 기한이 지나면 신청할 수 없습니다.",
-         check="경조사 발생일로부터 {deadline}일이 지나지 않았습니다.",
-         notice="경조사 발생일로부터 {deadline}일이 지나 지원할 수 없습니다."),
+         q="경조사나 사용일이 지난 지 오래됐는데 신청할 수 있나요?",
+         a="발생일(사용·납입일)로부터 {deadline}일 안에 신청해야 합니다. 기한이 지나면 신청할 수 없습니다.",
+         check="발생일(사용·납입일)로부터 {deadline}일이 지나지 않았습니다.",
+         notice="발생일(사용·납입일)로부터 {deadline}일이 지나 지원할 수 없습니다."),
     dict(key="eligibility", title="지원 대상 아님",
-         q="어떤 경조사가 지원 대상인가요?",
-         a="회사 경조사 기준에 있는 구분만 지원됩니다. 신청 화면의 경조사 구분 목록에 없는 경우는 지원 대상이 "
+         q="어떤 복리후생을 받을 수 있나요?",
+         a="회사 복리후생 규정표에 있는 항목만 지원됩니다(경조사·학자금·의료비 등 회사마다 다름). 목록에 없는 항목은 지원 대상이 "
            "아닙니다.",
-         check="신청 화면의 경조사 구분 목록에 있는 경조사입니다.",
-         notice="신청한 경조사는 회사 경조사 기준의 지원 대상이 아닙니다."),
+         check="신청 화면의 지원 항목 목록에 있는 항목입니다.",
+         notice="신청한 항목은 회사 복리후생 규정의 지원 대상이 아닙니다."),
 ]
 GUIDE_BY_KEY = {item["key"]: item for item in GUIDE}
 
 PRIVACY_QA = [
     ("사유·내용 칸에는 무엇을 적어야 하나요?",
-     "경조사 내용과 날짜만 간단히 적어 주세요. 예: '본인 결혼(2026-11-28), 청첩장 첨부'. "
+     "신청 내용과 날짜만 간단히 적어 주세요. 예: '본인 결혼(2026-11-28), 청첩장 첨부'. "
      "주민등록번호·전화번호·계좌번호 같은 개인정보는 적지 마세요. 적더라도 주민등록번호와 전화번호는 "
      "저장할 때 자동으로 가려집니다."),
     ("올린 서류와 개인정보는 어떻게 쓰이나요?",
-     "경조사 지원 여부를 검토하는 데만 쓰이고, 담당 관리자만 볼 수 있습니다. 검토에 필요 없는 정보"
+     "복리후생 지원 여부를 검토하는 데만 쓰이고, 담당 관리자만 볼 수 있습니다. 검토에 필요 없는 정보"
      "(주민등록번호 뒷자리 등)는 처음부터 올리지 않도록 가려 주세요."),
 ]
 
@@ -129,9 +129,9 @@ def review_draft(app, usage, history, attachments, deadline_days, rules=()):
                 "duplicate", "reject")
         elif same:
             add(1, "중복 신청", "manual",
-                f"같은 경조사 구분 신청 이력이 {len(same)}건 있습니다. 다른 경조사인지 확인하세요.")
+                f"같은 항목 신청 이력이 {len(same)}건 있습니다. 다른 일(다른 경조사·다른 학기 등)인지 확인하세요.")
         else:
-            add(1, "중복 신청", "ok", "같은 경조사 구분으로 지원받은 이력이 없습니다.")
+            add(1, "중복 신청", "ok", "같은 항목으로 지원받은 이력이 없습니다.")
 
     ev = S.parse_date(app["event_date"])
     sent = S.parse_date((app["submitted_at"] or "")[:10]) or date.today()
@@ -172,15 +172,16 @@ def review_draft(app, usage, history, attachments, deadline_days, rules=()):
         decision = "reject"
     elif problems:
         decision = "supplement"
-    title = f"{app['category']}({app['target']})" if app["category"] else "경조사"
+    kind = (app["benefit_type"] if "benefit_type" in app.keys() else None) or "복리후생"
+    title = f"{app['category']}({app['target']})" if app["category"] else kind
     if decision == "approve":
-        notice = (f"신청하신 {title} 경조사 지원금 {app['amount']:,}원이 승인되었습니다. "
+        notice = (f"신청하신 {title} {kind} 지원금 {app['amount']:,}원이 승인되었습니다. "
                   "지급 일정에 맞춰 지급됩니다.")
     else:
         verb = "반려" if decision == "reject" else "반송(보완요청)"
         lines = [fill(GUIDE_BY_KEY[k]["notice"], app["required_docs"], usage["limit"], deadline_days)
                  for k in dict.fromkeys(k for k, _ in problems)]
-        notice = (f"신청하신 {title} 경조사 지원금({app['amount']:,}원)을 검토한 결과, 아래 사유로 {verb}합니다.\n"
+        notice = (f"신청하신 {title} {kind} 지원금({app['amount']:,}원)을 검토한 결과, 아래 사유로 {verb}합니다.\n"
                   + "\n".join(f"- {line}" for line in lines))
         if decision == "supplement":
             notice += "\n'내 신청'에서 해당 건을 열어 보완한 뒤 다시 제출해 주세요."

@@ -276,8 +276,8 @@ class AcceptanceTest(Base):
                                         "files": [(io.BytesIO(PNG), "영수증.png")]},
                       content_type="multipart/form-data")
         self.assertEqual(r.status_code, 400)
-        self.assertIn("경조사 구분을 선택해 주세요", r.get_data(as_text=True))
-        self.assertNotIn("복지포인트", c.get("/apply/new").get_data(as_text=True))
+        self.assertIn("지원 항목을 선택해 주세요", r.get_data(as_text=True))
+        self.assertNotIn("복지포인트", c.get("/apply/new?type=경조사").get_data(as_text=True))
         self.assertNotIn("복지포인트", c.get("/").get_data(as_text=True))
         self.assertEqual(c.get("/my/points").status_code, 404)
         self.assertEqual(self.admin.get("/admin/points").status_code, 404)
@@ -347,7 +347,7 @@ class SupportLimitTest(Base):
         page = c.get("/").get_data(as_text=True)
         for text in ("총 지원가능 금액", "600,000원", "지원받은 금액", "500,000원", "남은 금액", "100,000원"):
             self.assertIn(text, page)
-        form = c.get("/apply/new").get_data(as_text=True)
+        form = c.get("/apply/new?type=경조사").get_data(as_text=True)
         self.assertIn('data-remaining="100000"', form)
 
     # 12
@@ -544,7 +544,7 @@ class CompanyTest(Base):
     def test_employee_sees_only_own_company_policies(self):
         _, sam_dept, sam_pol = self.add_company("삼트너스")
         b, _ = self.employee_client("B002", department_id=sam_dept)
-        form = b.get("/apply/new").get_data(as_text=True)
+        form = b.get("/apply/new?type=경조사").get_data(as_text=True)
         self.assertIn(f'value="{sam_pol}"', form)
         self.assertNotIn('value="1" data-amount', form)
         self.assertEqual(self.apply_event(b, policy_id=1).status_code, 400)   # 이트너스 기준으로는 신청 불가
@@ -590,7 +590,7 @@ class GuideTest(Base):
         page = c.get("/guide").get_data(as_text=True)
         for word in ("주민번호 미마스킹", "필수서류 누락", "신청 기한 초과", "개인정보 보호"):
             self.assertIn(word, page)
-        form = c.get("/apply/new").get_data(as_text=True)
+        form = c.get("/apply/new?type=경조사").get_data(as_text=True)
         self.assertIn("제출 전 자가 점검", form)
         self.assertEqual(form.count('class="self-check-item"'), 8)
 
@@ -700,7 +700,7 @@ class RegulationTest(Base):
         cur = docs[-1]["id"]
 
         c, _ = self.employee_client("R001")
-        for url in ("/regulations", "/apply/new"):
+        for url in ("/regulations", "/apply/new?type=경조사"):
             page = c.get(url).get_data(as_text=True)
             self.assertIn(f"/regulations/doc/{cur}", page)
             self.assertIn("본인·배우자", page)
@@ -778,7 +778,7 @@ class FamilyTest(Base):
         self.post(self.admin, "/admin/family", {"emp_no": "F004", "relation": "PARENT", "name": "남의부모"})
         mine, theirs = [m["id"] for m in self.members()]
 
-        form = c.get("/apply/new").get_data(as_text=True)
+        form = c.get("/apply/new?type=경조사").get_data(as_text=True)
         self.assertIn("최부모", form)
         self.assertNotIn("남의부모", form)
         # 대상자를 고르지 않거나 남의 가족을 고르면 제출할 수 없다
@@ -1094,3 +1094,51 @@ class FaqTest(Base):
         self.assertNotIn("1234567", sent["q"])
         self.assertIn("결혼", sent["rules"])
         self.assertNotIn("홍길동", sent["q"] + sent["rules"])
+
+
+class BenefitTypeTest(Base):
+    """경조사만이 아니라 복리후생 여러 종류: 종류 고르기, 실비(한도 안 실제 금액), 관리자 규정 추가."""
+
+    def policy_id(self, category):
+        with self.db() as conn:
+            return conn.execute("SELECT id FROM event_policy WHERE category=? ORDER BY id", (category,)).fetchone()[0]
+
+    def test_choose_page_lists_benefit_types(self):
+        c, _ = self.employee_client("B101")
+        page = c.get("/apply/new").get_data(as_text=True)
+        for name in ("경조사", "학자금", "의료비", "자기계발", "건강검진"):
+            self.assertIn(f"benefit-name\">{name}<", page)
+        form = c.get("/apply/new?type=학자금").get_data(as_text=True)
+        self.assertIn("자녀 대학 등록금", form)
+        self.assertNotIn("결혼 - 본인", form)
+        self.assertIn("복리후생 지원", form)
+        self.assertNotIn("경조사 지원 관리", c.get("/").get_data(as_text=True))
+
+    def test_actual_amount_within_cap(self):
+        c, uid = self.employee_client("B102")
+        pid = self.policy_id("교육·도서비")                       # 자기계발 · 실비 한도 300,000
+        data = {"app_type": "EVENT", "benefit_type": "자기계발", "beneficiary": "self", "partner": "",
+                "policy_id": str(pid), "event_date": date.today().isoformat(), "reason": "자격증 수강료",
+                "action": "submit"}
+        r = self.post(c, "/apply/new", dict(data, amount="350000", files=[(io.BytesIO(PDF), "영수증.pdf")]),
+                      content_type="multipart/form-data")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("300,000원까지", r.get_data(as_text=True))
+        r = self.post(c, "/apply/new", dict(data, amount="128000", files=[(io.BytesIO(PDF), "영수증.pdf")]),
+                      content_type="multipart/form-data")
+        self.assertEqual(r.status_code, 302)
+        with self.db() as conn:
+            a = conn.execute("SELECT amount FROM application WHERE id=?", (self.last_app_id(),)).fetchone()
+        self.assertEqual(a["amount"], 128000)
+        self.assertIn("자기계발 · 교육·도서비", self.admin.get("/admin/applications").get_data(as_text=True))
+
+    def test_admin_adds_benefit_rule(self):
+        r = self.post(self.admin, "/admin/policies",
+                      {"benefit_type": "주거·생활", "category": "이사비", "amount_mode": "ACTUAL", "amount": "500000",
+                       "relations": "SELF", "required_docs": "이사 영수증"})
+        self.assertEqual(r.status_code, 302)
+        page = self.admin.get("/admin/policies").get_data(as_text=True)
+        self.assertIn("주거·생활", page)
+        self.assertIn("실비 · 한도 500,000원", page)
+        c, _ = self.employee_client("B103")
+        self.assertIn("이사비", c.get("/apply/new?type=주거·생활").get_data(as_text=True))

@@ -2,7 +2,7 @@
 {% block title %}통계{% endblock %}
 {% block content %}
 <div class="page-head">
-  <h1>{{ year }}년 경조사 통계 <span class="muted small">{{ g.company.name }}</span></h1>
+  <h1>{{ year }}년 복리후생 통계 <span class="muted small">{{ g.company.name }}</span></h1>
   <div class="filters">
     <form method="get" class="inline">
       <select name="year" onchange="this.form.submit()">
@@ -14,7 +14,7 @@
 </div>
 
 <section class="card">
-  <h2>월별 경조사 지급 (승인일 기준)</h2>
+  <h2>월별 복리후생 지급 (승인일 기준)</h2>
   <table>
     <thead><tr><th>월</th><th class="num">승인 건수</th><th class="num">지급 금액</th></tr></thead>
     <tbody>

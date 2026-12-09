@@ -13,7 +13,7 @@
     <dl class="kv">
       <dt>신청자</dt><dd>{{ app.user_name }} ({{ app.emp_no }}) · {{ app.company_name or '-' }} {{ app.dept_name or '' }}</dd>
       <dt>내용</dt><dd>{{ app|app_title }}</dd>
-      <dt>경조 대상자</dt><dd>{{ app|beneficiary }}</dd>
+      <dt>지원 대상자</dt><dd>{{ app|beneficiary }}</dd>
       {% if partner %}<dt>혼인 상대</dt><dd>배우자 · {{ partner.name }}{% if partner.birth_date %} ({{ partner.birth_date|birth_year }}){% endif %}</dd>{% endif %}
       <dt>{{ '발생일' if app.app_type == 'EVENT' else '사용일' }}</dt><dd>{{ app.event_date or '-' }}</dd>
       <dt>금액</dt><dd><strong>{{ app.amount|won }}원</strong></dd>
@@ -27,7 +27,7 @@
 
   <section class="card">
     <h2>처리</h2>
-    {{ limit_box(usage, title=(usage.year ~ '년 신청자 경조사 지원 현황 (이 건 제외)') if usage.kind == 'EVENT' else '신청자 복지포인트 현황 (이 건 제외)') }}
+    {{ limit_box(usage, title=(usage.year ~ '년 신청자 복리후생 지원 현황 (이 건 제외)') if usage.kind == 'EVENT' else '신청자 복지포인트 현황 (이 건 제외)') }}
     {% if decidable and rule_blocked %}
       <div class="notice notice-danger">규정 점검에서 지원할 수 없는 항목이 있어 승인할 수 없습니다. 아래 '규정 점검'을 확인하고 반려해 주세요.</div>
     {% endif %}

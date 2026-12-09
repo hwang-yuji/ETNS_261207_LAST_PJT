@@ -62,7 +62,9 @@ CREATE TABLE IF NOT EXISTS event_policy (
     relations       TEXT,                 -- 지원 대상 관계 코드 'SELF,SPOUSE' (regulations.RELATIONS)
     max_count       INTEGER,              -- 같은 대상자 기준 최대 지급 횟수 (없으면 제한 없음)
     min_tenure_months INTEGER,            -- 최소 근속 개월 (없으면 조건 없음)
-    article_ref     TEXT                  -- 근거 조항 (예: 경조금 규정 제5조 2항)
+    article_ref     TEXT,                 -- 근거 조항 (예: 경조금 규정 제5조 2항)
+    benefit_type    TEXT NOT NULL DEFAULT '경조사',   -- 복리후생 종류 (regulations.BENEFIT_TYPES)
+    amount_mode     TEXT NOT NULL DEFAULT 'FIXED'     -- FIXED: 정액 / ACTUAL: 실비(amount가 한도)
 );
 
 CREATE TABLE IF NOT EXISTS regulation_doc (
@@ -196,6 +198,13 @@ DEFAULT_POLICIES = [
     ("조의", "부모·배우자", 500000, "사망진단서 또는 부고장, 가족관계증명서"),
     ("조의", "조부모·형제자매", 200000, "부고장, 가족관계증명서"),
     ("회갑·칠순", "부모", 200000, "가족관계증명서"),
+]
+# 경조사 말고 다른 복리후생 기본 항목: (종류, 항목, 대상, 금액·한도, 필수 증빙, 금액 방식)
+DEFAULT_BENEFITS = [
+    ("학자금", "자녀 대학 등록금", "자녀", 2000000, "등록금 납입증명서, 가족관계증명서", "ACTUAL"),
+    ("의료비", "입원·수술비", "본인·배우자·자녀", 1000000, "진료비 영수증", "ACTUAL"),
+    ("자기계발", "교육·도서비", "본인", 300000, "수강료 또는 도서 구입 영수증", "ACTUAL"),
+    ("건강검진", "종합건강검진", "본인", 200000, "건강검진 수검 확인서", "FIXED"),
 ]
 
 
@@ -391,6 +400,11 @@ def _migrate_sqlite(conn):
                      ("min_tenure_months", "INTEGER"), ("article_ref", "TEXT")):
         if col not in cols("event_policy"):
             conn.execute(f"ALTER TABLE event_policy ADD COLUMN {col} {typ}")
+    # 규정표: 복리후생 종류와 금액 방식
+    for col, typ in (("benefit_type", "TEXT NOT NULL DEFAULT '경조사'"),
+                     ("amount_mode", "TEXT NOT NULL DEFAULT 'FIXED'")):
+        if col not in cols("event_policy"):
+            conn.execute(f"ALTER TABLE event_policy ADD COLUMN {col} {typ}")
     # 신청: 경조 대상자
     for col, typ in (("beneficiary_id", "INTEGER REFERENCES family_member(id)"), ("beneficiary_relation", "TEXT"),
                      ("partner_id", "INTEGER REFERENCES family_member(id)")):
@@ -409,7 +423,7 @@ def _migrate_sqlite(conn):
 
 
 def seed_company(conn, name):
-    """회사를 만들고 기본 부서·경조사 기준을 넣는다. 새 회사 id를 돌려준다."""
+    """회사를 만들고 기본 부서·복리후생 규정표(경조사 외 포함)를 넣는다. 새 회사 id를 돌려준다."""
     cid = conn.execute("INSERT INTO company (name) VALUES (?)", (name,)).lastrowid
     conn.executemany("INSERT INTO department (company_id, name) VALUES (?,?)",
                      [(cid, n) for n in DEFAULT_DEPARTMENTS])
@@ -417,6 +431,10 @@ def seed_company(conn, name):
         """INSERT INTO event_policy (company_id, category, target, amount, required_docs, relations)
            VALUES (?,?,?,?,?,?)""",
         [(cid, *p, join_codes(parse_target(p[1]))) for p in DEFAULT_POLICIES])
+    conn.executemany(
+        """INSERT INTO event_policy (company_id, benefit_type, category, target, amount, required_docs,
+                                     amount_mode, relations) VALUES (?,?,?,?,?,?,?,?)""",
+        [(cid, *b, join_codes(parse_target(b[2]))) for b in DEFAULT_BENEFITS])
     return cid
 
 
