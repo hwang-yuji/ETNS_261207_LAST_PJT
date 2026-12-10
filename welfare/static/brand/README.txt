@@ -1,3 +1,3 @@
-이트너스 로고: etners-logo.png (이트너스 홈페이지 www.etners.com/img/logo.png, 171x31)
-화면 왼쪽 위에 높이 26px로 표시됩니다. etners-logo.svg가 있으면 그 파일을 먼저 씁니다.
-파일이 없으면 'ETNERS' 글자로 대신 표시합니다.
+이트너스 로고: etners-logo.png (이트너스 CI 영문 컬러 로고, 452x84 픽셀)
+화면 왼쪽 위에 높이 26px로 표시됩니다. 원본이 표시 크기보다 커서 고해상도 화면에서도 선명합니다.
+etners-logo.svg가 있으면 그 파일을 먼저 씁니다. 파일이 없으면 'ETNERS' 글자로 대신 표시합니다.
