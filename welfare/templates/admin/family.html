@@ -45,12 +45,12 @@
 
 <div class="grid2">
   <section class="card">
-    <h2>인사시스템 연동</h2>
+    <h2>인사 시스템 연동</h2>
     {% if hr_provider %}
-    <p class="muted small">연결된 인사시스템: {{ hr_provider }}. 가져오면 인사시스템에 없는 가족은 '해제'됩니다(이력은 남음).</p>
-    <form method="post" action="{{ url_for('admin.family_sync') }}">{{ csrf() }}<button class="btn primary">인사시스템에서 가져오기</button></form>
+    <p class="muted small">연결된 인사 시스템: {{ hr_provider }}. 가져오면 인사 시스템에 없는 가족은 '해제'됩니다(이력은 남음).</p>
+    <form method="post" action="{{ url_for('admin.family_sync') }}">{{ csrf() }}<button class="btn primary">인사 시스템에서 가져오기</button></form>
     {% else %}
-    <p class="muted small">아직 연결된 인사시스템이 없습니다. 인사시스템에서 가족 목록을 CSV로 내려받아 올려 주세요.
+    <p class="muted small">아직 연결된 인사 시스템이 없습니다. 인사 시스템에서 가족 목록을 CSV로 내려받아 올려 주세요.
       연동 시에는 사내망에서 필요한 항목(사번·관계·이름·생년월일·인사번호)만 가져오도록 설정합니다.</p>
     {% endif %}
     <h3>CSV 일괄 등록</h3>

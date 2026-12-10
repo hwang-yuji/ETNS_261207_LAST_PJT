@@ -165,7 +165,7 @@ def _save_application(app_row=None):
                 if form["amount"] > usage["remaining"]:
                     errors.append(S.over_limit_message(usage, form["amount"]))
 
-    # 규정 점검: 지원 대상 관계·근속·중복 (제출할 때만 막는다. 임시저장은 된다)
+    # 규정 점검: 지원 대상 관계·근속·중복 (제출할 때만 막는다. 임시 저장은 된다)
     if form["app_type"] == "EVENT" and policy is not None and form["beneficiary_relation"]:
         if not E.needs_partner(policy, form["beneficiary_relation"]):
             form["partner_id"] = None
@@ -204,7 +204,7 @@ def _save_application(app_row=None):
 
     auto_return = bool(flagged) and submit
     if auto_return:
-        # 자동 반송: 담당자에게 넘기지 않고 바로 보완요청 상태로
+        # 자동 반송: 담당자에게 넘기지 않고 바로 보완 요청 상태로
         status, submitted_at = "SUPPLEMENT", now_str()
     elif submit:
         status, submitted_at = "SUBMITTED", now_str()
@@ -244,7 +244,7 @@ def _save_application(app_row=None):
         flash(reason, "error")
     elif flagged:
         flash(f"{names}: {RRN_RETURN_REASON}", "error")
-        flash("임시저장했습니다.", "success")
+        flash("임시 저장했습니다.", "success")
     elif submit:
         resubmit = app_row is not None and app_row["status"] == "SUPPLEMENT"
         S.notify_admins(db, f"{g.user['name']}님의 신청 {'재제출' if resubmit else '접수'} (신청번호 {app_id})",
@@ -254,7 +254,7 @@ def _save_application(app_row=None):
         flash(f"{label} 신청{' 재제출' if resubmit else ''} 접수가 완료되었습니다. (신청번호 {app_id}) "
               "담당자 검토 후 결과를 알려드립니다.", "success")
     else:
-        flash("임시저장했습니다.", "success")
+        flash("임시 저장했습니다.", "success")
     db.commit()
     return redirect(url_for("employee.application_detail", app_id=app_id))
 
@@ -332,7 +332,7 @@ def application_detail(app_id):
 def application_edit(app_id):
     row = _own_application(app_id)
     if row["status"] not in S.EDITABLE_STATUSES:
-        flash("임시저장 또는 보완요청 상태에서만 수정할 수 있습니다.", "error")
+        flash("임시 저장 또는 보완 요청 상태에서만 수정할 수 있습니다.", "error")
         return redirect(url_for("employee.application_detail", app_id=app_id))
     if row["app_type"] != "EVENT":
         flash("예전 복지포인트 신청은 더 이상 수정할 수 없습니다. 취소 후 복리후생 신청으로 다시 신청해 주세요.", "error")
@@ -349,7 +349,7 @@ def application_edit(app_id):
 def application_cancel(app_id):
     row = _own_application(app_id)
     if row["status"] not in ("DRAFT", "SUBMITTED"):
-        flash("임시저장 또는 제출됨 상태에서만 취소할 수 있습니다.", "error")
+        flash("임시 저장 또는 제출됨 상태에서만 취소할 수 있습니다.", "error")
     else:
         db = get_db()
         cur = db.execute("UPDATE application SET status='CANCELED' WHERE id=? AND status IN ('DRAFT','SUBMITTED')",
@@ -425,7 +425,7 @@ MY_TABS = {
     "ongoing": ("진행 중", ("SUBMITTED", "REVIEWING")),
     "returned": ("반송·반려", ("SUPPLEMENT", "REJECTED")),
     "approved": ("승인", ("APPROVED",)),
-    "draft": ("임시저장·취소", ("DRAFT", "CANCELED")),
+    "draft": ("임시 저장·취소", ("DRAFT", "CANCELED")),
 }
 
 

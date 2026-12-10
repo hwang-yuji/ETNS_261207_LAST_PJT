@@ -4,9 +4,9 @@
 - 동명이인과 헷갈리지 않고 (가족 1명 = 번호 1개)
 - 같은 대상자에 대한 과거 지급 내역을 정확히 찾을 수 있다 (중복 판정은 다음 단계).
 
-가족 정보는 인사시스템이 원본이다. 들여오는 방법:
-1) CSV 일괄 등록 (지금 사용) — 인사시스템에서 내려받은 파일을 관리자가 올린다.
-2) 인사시스템 연동 (HR_PROVIDER) — 이트너스 인사시스템 형식이 정해지면 Provider를 추가한다.
+가족 정보는 인사 시스템이 원본이다. 들여오는 방법:
+1) CSV 일괄 등록 (지금 사용) — 인사 시스템에서 내려받은 파일을 관리자가 올린다.
+2) 인사 시스템 연동 (HR_PROVIDER) — 이트너스 인사 시스템 형식이 정해지면 Provider를 추가한다.
    보안 원칙: 사내망(또는 VPN·전용선)에서 우리 서버가 '가져오는(pull)' 방식, 필요한 열(사번·관계·이름·생년월일·
    인사번호)만, 인증서·토큰은 환경변수로. 주민등록번호는 받지 않는다.
 """
@@ -17,7 +17,7 @@ from flask import current_app
 from . import regulations as R
 
 CSV_HEADER = ["사번", "관계", "이름", "생년월일", "인사번호"]
-SOURCE_LABELS = {"CSV": "CSV", "MANUAL": "직접 입력", "HR": "인사시스템"}
+SOURCE_LABELS = {"CSV": "CSV", "MANUAL": "직접 입력", "HR": "인사 시스템"}
 FAMILY_RELATIONS = [(c, label) for c, label, _ in R.RELATIONS if c != "SELF"]   # 본인은 등록하지 않는다
 
 
@@ -137,7 +137,7 @@ def _parse_date(value):
         return None
 
 
-# ---------------------------------------------------------------- 인사시스템 연동
+# ---------------------------------------------------------------- 인사 시스템 연동
 class HRNotConfigured(Exception):
     pass
 
@@ -147,14 +147,14 @@ def hr_provider_name():
 
 
 def sync_from_hr(db, company_id):
-    """설정된 인사시스템에서 가족 목록을 가져와 반영한다.
+    """설정된 인사 시스템에서 가족 목록을 가져와 반영한다.
 
     Provider는 fetch_family(company_code) -> [{"emp_no","relation","name","birth_date","hr_ref"}] 하나만
-    구현하면 된다. 아직 이트너스 인사시스템 형식이 정해지지 않아 등록된 Provider가 없다.
+    구현하면 된다. 아직 이트너스 인사 시스템 형식이 정해지지 않아 등록된 Provider가 없다.
     """
     provider = _PROVIDERS.get(hr_provider_name())
     if provider is None:
-        raise HRNotConfigured("인사시스템 연동이 설정되지 않았습니다. CSV 일괄 등록을 사용하세요.")
+        raise HRNotConfigured("인사 시스템 연동이 설정되지 않았습니다. CSV 일괄 등록을 사용하세요.")
     rows = [dict(r, line=i) for i, r in enumerate(provider(company_id), start=1)]
     return upsert(db, company_id, rows, "HR", deactivate_missing=True)
 

@@ -8,12 +8,12 @@ from flask import current_app, request, url_for
 from . import storage
 
 STATUS_LABELS = {
-    "DRAFT": "임시저장",
+    "DRAFT": "임시 저장",
     "SUBMITTED": "제출됨",
-    "REVIEWING": "검토중",
+    "REVIEWING": "검토 중",
     "APPROVED": "승인",
     "REJECTED": "반려",
-    "SUPPLEMENT": "보완요청",
+    "SUPPLEMENT": "보완 요청",
     "CANCELED": "취소됨",
 }
 TYPE_LABELS = {"EVENT": "복리후생", "WELFARE": "복지포인트"}
@@ -57,10 +57,10 @@ def app_title(row):
 
 # 신청이 지나가는 단계 (관리자·직원 화면의 진행 단계 표시)
 STATUS_FLOW = [
-    ("DRAFT", "임시저장", "직원이 작성 중 (아직 관리자에게 안 보임)"),
+    ("DRAFT", "임시 저장", "직원이 작성 중 (아직 관리자에게 안 보임)"),
     ("SUBMITTED", "제출됨", "직원이 제출, 담당자 확인 전"),
-    ("REVIEWING", "검토중", "담당자가 규정·증빙 확인 중"),
-    ("SUPPLEMENT", "보완요청(반송)", "서류 보완이 필요해 직원에게 돌려보냄 → 고쳐서 다시 제출하면 '제출됨'"),
+    ("REVIEWING", "검토 중", "담당자가 규정·증빙 확인 중"),
+    ("SUPPLEMENT", "보완 요청(반송)", "서류 보완이 필요해 직원에게 돌려보냄 → 고쳐서 다시 제출하면 '제출됨'"),
     ("APPROVED", "승인", "지원 확정 (지급)"),
     ("REJECTED", "반려", "지원 대상이 아님 (종료)"),
 ]
@@ -68,15 +68,15 @@ RETURN_ACTIONS = ("APP_SUPPLEMENT", "APP_AUTO_RETURN")
 
 
 def submit_label(row):
-    """'경조사(본인 결혼)'처럼 접수 안내에 쓰는 신청 이름."""
+    """'경조사 · 결혼(본인)'처럼 접수 안내에 쓰는 신청 이름 (신청 목록의 이름과 같은 형식)."""
     kind = row["benefit_type"] or "복리후생"
     if not row["category"]:
         return kind
-    return f"{kind}({row['target']} {row['category']})" if row["target"] else f"{kind}({row['category']})"
+    return f"{kind} · {row['category']}({row['target']})" if row["target"] else f"{kind} · {row['category']}"
 
 
 def return_history(db, app_ids):
-    """신청번호별 반송(보완요청) 이력 [{at, reason}] — 감사 로그에서 찾는다 (오래된 순)."""
+    """신청번호별 반송(보완 요청) 이력 [{at, reason}] — 감사 로그에서 찾는다 (오래된 순)."""
     ids = [int(i) for i in app_ids if i]
     if not ids:
         return {}

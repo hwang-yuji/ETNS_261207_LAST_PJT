@@ -56,7 +56,7 @@
   </div>
   <p class="muted small">{{ app|app_title }} · {{ app.amount|won }}원 · 처리일 {{ app.reviewed_at or '-' }}</p>
   <div class="modal-reason {{ 'danger' if app.status == 'REJECTED' }}">
-    <strong>{{ '반송(보완요청) 사유' if app.status == 'SUPPLEMENT' else '반려 사유' }}</strong>
+    <strong>{{ '반송(보완 요청) 사유' if app.status == 'SUPPLEMENT' else '반려 사유' }}</strong>
     <p class="pre">{{ app.reject_reason }}</p>
   </div>
   <p class="small">{% if app.status == 'SUPPLEMENT' %}사유를 확인하고 서류를 고쳐 다시 제출해 주세요.

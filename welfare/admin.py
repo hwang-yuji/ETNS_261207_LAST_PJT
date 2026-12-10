@@ -549,7 +549,7 @@ def family_sync():
         flash(str(e), "error")
         return redirect(url_for("admin.family"))
     audit("FAMILY_SYNC", g.company["name"], f"추가 {created}, 갱신 {updated}, 해제 {removed}, 오류 {len(errors)}")
-    flash(f"인사시스템에서 가족 {created}명 추가, {updated}명 갱신, {removed}명 해제했습니다.", "success")
+    flash(f"인사 시스템에서 가족 {created}명 추가, {updated}명 갱신, {removed}명 해제했습니다.", "success")
     for e in errors[:50]:
         flash(e, "error")
     return redirect(url_for("admin.family"))
@@ -771,7 +771,7 @@ def application_decide(app_id):
     if action not in ("approve", "reject", "supplement"):
         abort(400)
     if action in ("reject", "supplement") and not reason:
-        flash("반려·보완요청은 사유를 꼭 입력해야 합니다.", "error")
+        flash("반려·보완 요청은 사유를 꼭 입력해야 합니다.", "error")
         return back
     if action == "approve" and row["app_type"] != "EVENT":
         flash("복지포인트 신청은 더 이상 승인할 수 없습니다. 반려해 주세요.", "error")
@@ -840,7 +840,7 @@ def attachment_purge(app_id, att_id):
     db.execute("UPDATE attachment SET deleted_at=datetime('now','localtime'), stored_path='' WHERE id=?", (att_id,))
     S.save_returned(db, app_id, att["original_name"], reason, created_by=g.user["id"])
     audit("FILE_PURGE", f"application:{app_id}", f"{row['emp_no']} {att['original_name']}")
-    flash("파일을 바로 삭제했습니다. 반송(보완요청)으로 처리해 다시 올리도록 안내해 주세요.", "success")
+    flash("파일을 바로 삭제했습니다. 반송(보완 요청)으로 처리해 다시 올리도록 안내해 주세요.", "success")
     return redirect(url_for("admin.application_detail", app_id=app_id))
 
 

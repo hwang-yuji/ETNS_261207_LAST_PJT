@@ -5,7 +5,7 @@
 <h1>신청 검토 <span class="muted small">{{ '모든 고객사' if scope == 'all' else g.company.name }}</span></h1>
 <form class="filters" method="get">
   <select name="status">
-    <option value="pending" {{ 'selected' if status == 'pending' }}>검토 대기 (제출됨+검토중)</option>
+    <option value="pending" {{ 'selected' if status == 'pending' }}>검토 대기 (제출됨+검토 중)</option>
     <option value="all" {{ 'selected' if status == 'all' }}>전체</option>
     {% for k, v in STATUS_LABELS.items() if k != 'DRAFT' %}<option value="{{ k }}" {{ 'selected' if status == k }}>{{ v }}</option>{% endfor %}
   </select>

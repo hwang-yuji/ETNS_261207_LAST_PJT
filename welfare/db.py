@@ -110,7 +110,7 @@ CREATE TABLE IF NOT EXISTS family_member (
     relation    TEXT NOT NULL,              -- 관계 코드 (regulations.RELATIONS, SELF 제외)
     name        TEXT NOT NULL,
     birth_date  DATE,
-    hr_ref      TEXT,                       -- 인사시스템의 가족 번호 (있으면 이것으로 같은 사람을 찾음)
+    hr_ref      TEXT,                       -- 인사 시스템의 가족 번호 (있으면 이것으로 같은 사람을 찾음)
     source      TEXT NOT NULL DEFAULT 'MANUAL' CHECK (source IN ('CSV','MANUAL','HR')),
     is_active   INTEGER NOT NULL DEFAULT 1,
     created_at  DATETIME DEFAULT (datetime('now','localtime')),

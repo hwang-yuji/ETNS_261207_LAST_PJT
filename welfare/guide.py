@@ -178,7 +178,7 @@ def review_draft(app, usage, history, attachments, deadline_days, rules=()):
         notice = (f"신청하신 {title} {kind} 지원금 {app['amount']:,}원이 승인되었습니다. "
                   "지급 일정에 맞춰 지급됩니다.")
     else:
-        verb = "반려" if decision == "reject" else "반송(보완요청)"
+        verb = "반려" if decision == "reject" else "반송(보완 요청)"
         lines = [fill(GUIDE_BY_KEY[k]["notice"], app["required_docs"], usage["limit"], deadline_days)
                  for k in dict.fromkeys(k for k, _ in problems)]
         notice = (f"신청하신 {title} {kind} 지원금({app['amount']:,}원)을 검토한 결과, 아래 사유로 {verb}합니다.\n"

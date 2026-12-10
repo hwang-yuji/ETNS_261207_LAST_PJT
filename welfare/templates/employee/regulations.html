@@ -20,16 +20,46 @@
   {% endif %}
 </section>
 
+{% if groups %}
+<div class="reg-tools">
+  <span class="muted small">종류를 누르면 규정표가 펼쳐지고, 다시 누르면 접힙니다.</span>
+  <button type="button" class="btn small ghost" id="reg-toggle-all">모두 펼치기</button>
+</div>
+{% endif %}
 {% for name, desc, items, ex in groups %}
-<section class="card">
-  <div class="page-head">
-    <h2>{{ name }} <span class="muted small">{{ desc }}</span></h2>
+<details class="card reg-group">
+  <summary>
+    <span class="reg-chevron" aria-hidden="true"></span>
+    <span class="reg-title"><strong>{{ name }}</strong> <span class="muted small">{{ desc }}</span></span>
+    <span class="reg-count small">지원 항목 {{ items|length }}개</span>
     <a class="btn small" href="{{ url_for('employee.apply_new', type=name) }}">{{ name }} 신청</a>
+  </summary>
+  <div class="reg-body">
+    {{ rule_table(items) }}
+    {{ rule_examples(ex) }}
   </div>
-  {{ rule_table(items) }}
-  {{ rule_examples(ex) }}
-</section>
+</details>
 {% else %}
 <section class="card">{{ rule_table([]) }}</section>
 {% endfor %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var btn = document.getElementById('reg-toggle-all');
+  if (!btn) return;
+  var groups = Array.prototype.slice.call(document.querySelectorAll('.reg-group'));
+  function sync() {
+    var allOpen = groups.every(function (g) { return g.open; });
+    btn.textContent = allOpen ? '모두 접기' : '모두 펼치기';
+  }
+  btn.addEventListener('click', function () {
+    var open = !groups.every(function (g) { return g.open; });
+    groups.forEach(function (g) { g.open = open; });
+    sync();
+  });
+  groups.forEach(function (g) { g.addEventListener('toggle', sync); });
+})();
+</script>
 {% endblock %}

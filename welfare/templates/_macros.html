@@ -148,9 +148,9 @@
 {%- endmacro %}
 
 
-{# 신청 진행 단계: 임시저장 → 제출됨 → 검토중 → 승인/반려, 검토중 → 보완요청(반송) → 다시 제출됨 #}
+{# 신청 진행 단계: 임시 저장 → 제출됨 → 검토 중 → 승인/반려, 검토 중 → 보완 요청(반송) → 다시 제출됨 #}
 {% macro status_flow(current=None, status_counts=None, link=False, scope='company') %}
-{% set steps = {'DRAFT': '임시저장', 'SUBMITTED': '제출됨', 'REVIEWING': '검토중', 'SUPPLEMENT': '보완요청(반송)', 'APPROVED': '승인', 'REJECTED': '반려'} %}
+{% set steps = {'DRAFT': '임시 저장', 'SUBMITTED': '제출됨', 'REVIEWING': '검토 중', 'SUPPLEMENT': '보완 요청(반송)', 'APPROVED': '승인', 'REJECTED': '반려'} %}
 {% set tips = {'DRAFT': '직원이 작성 중 · 관리자에게 아직 안 보임', 'SUBMITTED': '직원이 제출 · 담당자 확인 전', 'REVIEWING': '담당자가 규정·증빙 확인 중', 'SUPPLEMENT': '서류 보완 필요 · 직원에게 돌려보냄', 'APPROVED': '지원 확정(지급)', 'REJECTED': '지원 대상 아님(종료)'} %}
 {% macro step(k) %}<{{ 'a' if link and k != 'DRAFT' else 'span' }} class="flow-step s-{{ k|lower }}{{ ' on' if current == k }}" title="{{ tips[k] }}"{% if link and k != 'DRAFT' %} href="?status={{ k }}&scope={{ scope }}"{% endif %}>
   <b>{{ steps[k] }}</b>{% if status_counts is not none and k != 'DRAFT' %} <span class="n">{{ status_counts.get(k, 0) }}건</span>{% endif %}
@@ -162,7 +162,7 @@
     <span class="flow-split">{{ step('APPROVED') }}{{ step('REJECTED') }}</span>
   </div>
   <div class="flow-row back">
-    <span class="arrow">↳ 검토중에서 서류가 부족하면</span>{{ step('SUPPLEMENT') }}<span class="arrow">→ 직원이 고쳐 다시 제출하면 '제출됨'으로 돌아갑니다 (재제출 표시)</span>
+    <span class="arrow">↳ 검토 중에서 서류가 부족하면</span>{{ step('SUPPLEMENT') }}<span class="arrow">→ 직원이 고쳐 다시 제출하면 '제출됨'으로 돌아갑니다 (재제출 표시)</span>
   </div>
 </div>
 {% endmacro %}

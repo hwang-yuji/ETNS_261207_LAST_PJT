@@ -19,7 +19,7 @@ from . import regulations as R
 
 COUNTED = ("APPROVED", "SUBMITTED", "REVIEWING", "SUPPLEMENT")    # 지급됐거나 심사 중
 IN_PROGRESS = ("SUBMITTED", "REVIEWING", "SUPPLEMENT")              # 아직 처리 중 (같은 내용 재신청 막음)
-_STATUS = {"APPROVED": "지급", "SUBMITTED": "심사 중", "REVIEWING": "심사 중", "SUPPLEMENT": "보완 중"}
+_STATUS = {"APPROVED": "지급", "SUBMITTED": "제출됨", "REVIEWING": "검토 중", "SUPPLEMENT": "보완 중"}
 
 
 def is_marriage(rule):

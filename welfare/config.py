@@ -23,7 +23,7 @@ class Config:
 
     # 연동 (형식이 정해지면 welfare/ocr.py, welfare/family.py에 Provider를 추가하고 이름을 넣는다)
     OCR_PROVIDER = os.environ.get("WELFARE_OCR_PROVIDER")      # 증빙 주민번호 자동 판독
-    HR_PROVIDER = os.environ.get("WELFARE_HR_PROVIDER")        # 인사시스템 가족관계
+    HR_PROVIDER = os.environ.get("WELFARE_HR_PROVIDER")        # 인사 시스템 가족관계
 
     # 업로드 제한
     MAX_FILE_SIZE = 10 * 1024 * 1024          # 파일당 10MB

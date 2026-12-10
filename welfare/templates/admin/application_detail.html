@@ -57,7 +57,7 @@
         {{ csrf() }}
         <button class="btn primary" name="decision" value="approve" {{ 'disabled' if exceeds or rule_blocked }}
                 onclick="return confirm('승인하면 지원금 {{ app.amount|won }}원이 지급 내역에 반영되고 되돌릴 수 없습니다. 승인할까요?')">승인</button>
-        <button type="button" class="btn" data-open-return="supplement">반송(보완요청)</button>
+        <button type="button" class="btn" data-open-return="supplement">반송(보완 요청)</button>
         <button type="button" class="btn danger" data-open-return="reject">반려</button>
       </form>
 
@@ -66,7 +66,7 @@
           {{ csrf() }}
           <input type="hidden" name="decision" value="supplement">
           <div class="modal-head">
-            <h2 data-title-supplement="반송(보완요청) 사유 입력" data-title-reject="반려 사유 입력">반송(보완요청) 사유 입력</h2>
+            <h2 data-title-supplement="반송(보완 요청) 사유 입력" data-title-reject="반려 사유 입력">반송(보완 요청) 사유 입력</h2>
             <button type="button" class="modal-x" data-close aria-label="닫기">×</button>
           </div>
           <p class="muted small">{{ app.user_name }} ({{ app.emp_no }}) · {{ app|app_title }} · {{ app.amount|won }}원<br>
@@ -128,7 +128,7 @@
 <section class="card review-helper">
   <div class="page-head">
     <h2>검토 도우미 <span class="muted small">4단계 점검 · 직접 확인 {{ draft.manual }}건</span></h2>
-    <span class="draft-verdict {{ draft.decision }}">추천: {{ {'approve': '승인', 'supplement': '반송(보완요청)', 'reject': '반려'}[draft.decision] }}</span>
+    <span class="draft-verdict {{ draft.decision }}">추천: {{ {'approve': '승인', 'supplement': '반송(보완 요청)', 'reject': '반려'}[draft.decision] }}</span>
   </div>
   <table class="check-table">
     <thead><tr><th>단계</th><th>점검 항목</th><th>결과</th><th>내용</th></tr></thead>

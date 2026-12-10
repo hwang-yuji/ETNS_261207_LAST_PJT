@@ -474,3 +474,18 @@ a.flow-step:hover { border-color: #2563eb; }
 @media (max-width: 760px) {
   .nav { margin-top: 10px; }
 }
+/* 회사 규정: 종류별로 접고 펼치기 */
+.reg-tools { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 22px 0 10px; }
+.reg-group { padding: 0; }
+.reg-group > summary { list-style: none; display: flex; align-items: center; gap: 14px; padding: 18px 22px; cursor: pointer;
+  border-radius: var(--radius); }
+.reg-group > summary::-webkit-details-marker { display: none; }
+.reg-group > summary:hover { background: var(--primary-ll); }
+.reg-group[open] > summary { border-bottom: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; }
+.reg-title { flex: 1; font-size: 1.08rem; }
+.reg-count { color: var(--primary-d); background: var(--primary-l); border-radius: 999px; padding: 3px 10px; font-weight: 600; white-space: nowrap; }
+.reg-chevron { width: 9px; height: 9px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+  transform: rotate(-45deg); transition: transform .2s; flex: none; margin: 0 2px; }
+.reg-group[open] .reg-chevron { transform: rotate(45deg); }
+.reg-body { padding: 6px 22px 20px; }
+@media (max-width: 760px) { .reg-count { display: none; } .reg-group > summary { padding: 14px 16px; } .reg-body { padding: 4px 16px 16px; } }
