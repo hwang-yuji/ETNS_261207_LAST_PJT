@@ -361,7 +361,7 @@ label.check input { width: auto; margin: 0; }
 .files.returned .preview { max-width: 360px; border: 1px solid #ddd; border-radius: 6px; }
 
 /* 이트너스 로고 (static/brand/etners-logo.svg 또는 .png가 있으면 그 파일을 씀) */
-.brand-logo { height: 26px; width: auto; display: block; }
+.brand-logo { height: 21px; width: 113px; display: block; }
 .brand-word { font-weight: 900; letter-spacing: .04em; color: var(--primary-d); font-size: 1.05rem; }
 .brand-sep { width: 1px; height: 18px; background: var(--line-strong); }
 
@@ -464,3 +464,13 @@ a.flow-step:hover { border-color: #2563eb; }
 /* 한글이 단어 중간(예: "반송합 / 니다")에서 끊기지 않게 단어 단위로 줄바꿈 */
 .login-hero, .login, .page-head, .card p, .card li, .flash, .faq-bot, .toast { word-break: keep-all; overflow-wrap: break-word; }
 .nowrap { white-space: nowrap; }
+/* 로고 줄과 메뉴 줄 사이 간격 (관리자 화면·좁은 화면에서 메뉴가 아랫줄로 내려갈 때) */
+.is-admin .topbar-inner { padding-top: 14px; }
+.is-admin .nav { margin-top: 14px; }
+@media (max-width: 1100px) {
+  .topbar-inner { padding-top: 14px; }
+  .nav { margin-top: 14px; }
+}
+@media (max-width: 760px) {
+  .nav { margin-top: 10px; }
+}

@@ -17,7 +17,10 @@
 <header class="topbar">
   <div class="wrap topbar-inner">
     <a class="brand" href="{{ url_for('admin.dashboard') if is_admin else url_for('employee.dashboard') }}">
-      {% if BRAND_LOGO %}<img class="brand-logo" src="{{ url_for('static', filename=BRAND_LOGO) }}" alt="이트너스">
+      {% if BRAND_LOGO == 'brand/etners-logo.png' %}{# 받은 CI 로고 원본 그대로: 226x42를 절반(113x21)으로 표시 → 일반 화면은 정확히 1/2, 고해상도 화면은 1:1 #}<img class="brand-logo" width="113" height="21" alt="이트너스"
+        src="{{ url_for('static', filename='brand/etners-logo-226x42.png') }}"
+        srcset="{{ url_for('static', filename='brand/etners-logo-226x42.png') }} 2x, {{ url_for('static', filename='brand/etners-logo.png') }} 4x">
+      {% elif BRAND_LOGO %}<img class="brand-logo" src="{{ url_for('static', filename=BRAND_LOGO) }}" alt="이트너스">
       {% else %}<span class="brand-word" aria-label="이트너스">ETNERS</span>{% endif %}
       <span class="brand-sep" aria-hidden="true"></span>
       복리후생 지원{% if is_admin %} <span class="tag">관리자</span>{% elif g.user and g.user.company_name %} <span class="tag">{{ g.user.company_name }}</span>{% endif %}
