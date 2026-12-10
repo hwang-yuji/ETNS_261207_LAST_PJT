@@ -98,6 +98,47 @@ def logout():
     return redirect(url_for("auth.admin_login" if role == "ADMIN" else "auth.login"))
 
 
+RESET_REQUESTS_PER_HOUR = 3
+
+
+@bp.route("/password/forgot", methods=["GET", "POST"])
+def forgot_password():
+    """비밀번호 찾기: 사번·이름이 맞으면 관리자에게 초기화 요청을 보낸다.
+
+    메일·문자 발송 없이도 안전하게: 비밀번호를 화면에 바로 바꿔 주지 않고, 담당자가 본인을 확인한 뒤
+    초기화한다. 사번이 있는지 없는지 알 수 없게 결과 문구는 항상 같다.
+    """
+    if g.user is not None:
+        return redirect(home_for(g.user))
+    if request.method == "GET":
+        return render_template("auth/forgot.html")
+    emp_no = request.form.get("emp_no", "").strip()[:30]
+    name = request.form.get("name", "").strip()[:30]
+    if not emp_no or not name:
+        flash("사번과 이름을 모두 입력해 주세요.", "error")
+        return render_template("auth/forgot.html", emp_no=emp_no, name=name), 400
+    now = datetime.now().timestamp()
+    hits = [t for t in session.get("_pw_req", []) if now - t < 3600]
+    if len(hits) >= RESET_REQUESTS_PER_HOUR:
+        flash("요청이 너무 많습니다. 잠시 후 다시 시도하거나 담당자에게 직접 연락해 주세요.", "error")
+        return render_template("auth/forgot.html", emp_no=emp_no, name=name), 429
+    session["_pw_req"] = hits + [now]
+    db = get_db()
+    user = db.execute("SELECT u.*, c.name AS company_name FROM user u LEFT JOIN company c ON c.id=u.company_id"
+                      " WHERE u.emp_no=? AND u.is_active=1 AND u.role='EMPLOYEE'", (emp_no,)).fetchone()
+    if user is not None and user["name"].replace(" ", "") == name.replace(" ", ""):
+        from . import services as S
+        if not S.pending_reset_requests(db, [emp_no]):
+            audit("PW_RESET_REQUEST", emp_no, f"{user['company_name'] or ''} {user['name']}".strip(),
+                  actor_id=user["id"], commit=False)
+            S.notify_admins(db, f"[비밀번호 초기화 요청] {user['company_name'] or ''} {user['name']}({emp_no})",
+                            url_for("admin.users", q=emp_no))
+            db.commit()
+    else:
+        audit("PW_RESET_REQUEST_FAIL", emp_no, "사번·이름 불일치 또는 없는 사번")
+    return render_template("auth/forgot.html", done=True)
+
+
 @bp.route("/password/change", methods=["GET", "POST"])
 @login_required
 def change_password():

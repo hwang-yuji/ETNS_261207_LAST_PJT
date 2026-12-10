@@ -152,6 +152,38 @@ def set_hr_contact(db, company_id, name, phone):
     set_setting(db, contact_key(company_id), f"{name.strip()[:30]}|{phone.strip()[:30]}")
 
 
+def pending_reset_requests(db, emp_nos=None):
+    """관리자가 아직 초기화하지 않은 비밀번호 초기화 요청 {사번: 요청 시각}."""
+    sql = ("SELECT action, target, created_at FROM audit_log WHERE action IN ('PW_RESET_REQUEST','PW_RESET')")
+    params = []
+    if emp_nos:
+        sql += f" AND target IN ({','.join('?' * len(emp_nos))})"
+        params = list(emp_nos)
+    pending = {}
+    for r in db.execute(sql + " ORDER BY id", params).fetchall():
+        if r["action"] == "PW_RESET_REQUEST":
+            pending[r["target"]] = str(r["created_at"] or "")[:16]
+        else:
+            pending.pop(r["target"], None)
+    return pending
+
+
+def reset_request_list(db):
+    """모든 고객사의 처리 대기 중인 비밀번호 초기화 요청 (관리자 오른쪽 아래 알림용)."""
+    pending = pending_reset_requests(db)
+    if not pending:
+        return []
+    marks = ",".join("?" * len(pending))
+    rows = db.execute(f"""SELECT u.id, u.emp_no, u.name, u.company_id, c.name AS company_name,
+                                 d.name AS dept_name
+                          FROM user u LEFT JOIN company c ON c.id=u.company_id
+                          LEFT JOIN department d ON d.id=u.department_id
+                          WHERE u.role='EMPLOYEE' AND u.is_active=1 AND u.emp_no IN ({marks})
+                          ORDER BY u.emp_no""", list(pending)).fetchall()
+    items = [{**dict(r), "at": pending[r["emp_no"]]} for r in rows]
+    return sorted(items, key=lambda r: r["at"], reverse=True)
+
+
 def user_company(db, user_id):
     row = db.execute("SELECT company_id FROM user WHERE id=?", (user_id,)).fetchone()
     return row["company_id"] if row else None

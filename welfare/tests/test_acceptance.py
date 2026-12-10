@@ -1069,7 +1069,7 @@ class FaqTest(Base):
         self.assertTrue(data["ok"])
         self.assertEqual(data["source"], "faq")
         self.assertIn("뒷자리", data["answer"])
-        self.assertIn("faq-bot", client.get("/login").get_data(as_text=True))
+        self.assertNotIn("faq-bot", client.get("/login").get_data(as_text=True))   # 로그인 화면에는 FAQ를 두지 않는다
         self.assertFalse(client.get("/faq/suggest").get_json()["ai"])
 
     def test_csrf_required(self):
@@ -1246,3 +1246,35 @@ class DemoFeatureTest(Base):
         # FAQ 버튼(똑같은 질문)은 FAQ 답을 그대로
         data = self.ask(c, "주민등록번호가 보이는 서류를 그대로 올려도 되나요?").get_json()
         self.assertEqual(data["source"], "faq")
+
+
+class ForgotPasswordTest(Base):
+    """비밀번호 찾기: 사번·이름이 맞으면 관리자에게 초기화 요청, 결과 문구는 항상 같음."""
+
+    def test_request_reaches_admin_and_clears_after_reset(self):
+        self.create_employee("P001", "김찾기")
+        client = self.app.test_client()
+        page = client.get("/login").get_data(as_text=True)
+        self.assertIn('href="/password/forgot"', page)       # 로그인 화면의 '비밀번호 찾기' 링크
+        self.assertNotIn('id="faq-bot"', page)                 # 로그인 화면에는 FAQ 없음
+        client.get("/password/forgot")
+        wrong = self.post(client, "/password/forgot", {"emp_no": "P001", "name": "다른이름"}).get_data(as_text=True)
+        right = self.post(client, "/password/forgot", {"emp_no": "P001", "name": "김찾기"}).get_data(as_text=True)
+        self.assertIn("요청을 보냈습니다", wrong)
+        self.assertIn("요청을 보냈습니다", right)
+        # 관리자 화면 오른쪽 아래 팝업 알림이 읽는 목록 (어느 회사 탭에 있어도 보임)
+        home = self.admin.get("/admin/").get_data(as_text=True)
+        self.assertIn('id="reset-toasts"', home)
+        self.assertIn('id="faq-bot"', home)                    # 로그인 뒤에는 FAQ 보임
+        feed = self.admin.get("/admin/reset-requests.json").get_json()["items"]
+        self.assertEqual([i["emp_no"] for i in feed], ["P001"])
+        self.assertEqual(feed[0]["name"], "김찾기")
+        self.assertEqual(self.app.test_client().get("/admin/reset-requests.json").status_code in (302, 401, 403), True)
+        users = self.admin.get("/admin/users").get_data(as_text=True)
+        self.assertIn("비밀번호 초기화 요청 1건", users)
+        self.assertIn("김찾기", users)
+        with self.db() as conn:
+            uid = conn.execute("SELECT id FROM user WHERE emp_no='P001'").fetchone()[0]
+        self.post(self.admin, f"/admin/users/{uid}/reset-password")
+        self.assertNotIn("비밀번호 초기화 요청", self.admin.get("/admin/users").get_data(as_text=True))
+        self.assertEqual(self.admin.get("/admin/reset-requests.json").get_json()["items"], [])

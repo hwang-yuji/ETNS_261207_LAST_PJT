@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block title %}비밀번호 찾기{% endblock %}
+{% block content %}
+<div class="login-shell">
+  <aside class="login-hero">
+    <span class="eyebrow">비밀번호 찾기</span>
+    <h2>비밀번호가 기억나지 않나요?</h2>
+    <p>사번과 이름을 보내면 복리후생 담당자가 본인 확인 후 비밀번호를 초기화해 드립니다.</p>
+    <ul>
+      <li>사번·이름 입력 후 요청</li>
+      <li>담당자가 본인 확인 후 초기화</li>
+      <li>초기 비밀번호로 로그인 → 새 비밀번호로 변경</li>
+    </ul>
+  </aside>
+  <section class="card login">
+    {% if done %}
+    <h1>요청을 보냈습니다</h1>
+    <p>입력한 사번과 이름이 맞으면 담당자에게 초기화 요청이 전달됩니다.</p>
+    <ol class="steps-list">
+      <li>담당자가 전화·메신저 등으로 본인인지 확인합니다.</li>
+      <li>초기화가 끝나면 <b>초기 비밀번호</b>로 로그인할 수 있습니다. (초기 비밀번호는 담당자에게 확인하세요)</li>
+      <li>로그인하면 바로 새 비밀번호로 바꾸는 화면이 나옵니다.</li>
+    </ol>
+    <p class="muted small">급하면 회사 복리후생(인사) 담당자에게 직접 연락해 주세요.</p>
+    <a class="btn primary full" href="{{ url_for('auth.login') }}">로그인 화면으로</a>
+    {% else %}
+    <h1>비밀번호 찾기</h1>
+    <form method="post">
+      {{ csrf() }}
+      <label>사번<input name="emp_no" value="{{ emp_no or '' }}" required autofocus placeholder="사번을 입력하세요"></label>
+      <label>이름<input name="name" value="{{ name or '' }}" required placeholder="이름을 입력하세요"></label>
+      <button class="btn primary full">초기화 요청 보내기</button>
+    </form>
+    <p class="muted small">보안을 위해 비밀번호를 화면에 바로 알려 드리지 않습니다. 담당자가 본인 확인 후 초기화합니다.</p>
+    <p class="small"><a href="{{ url_for('auth.login') }}">← 로그인 화면으로</a></p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

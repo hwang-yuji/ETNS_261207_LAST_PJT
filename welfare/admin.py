@@ -3,7 +3,7 @@ import io
 import re
 from datetime import date
 
-from flask import (Blueprint, Response, abort, current_app, flash, g, redirect, render_template,
+from flask import (Blueprint, Response, abort, current_app, flash, g, jsonify, redirect, render_template,
                    request, session, url_for)
 from werkzeug.security import generate_password_hash
 
@@ -227,9 +227,20 @@ def users():
     elif state == "inactive":
         sql += " AND u.is_active=0"
     sql += " ORDER BY u.is_active DESC, u.emp_no"
-    rows, pager = S.paginate(get_db(), sql, params)
+    db = get_db()
+    rows, pager = S.paginate(db, sql, params)
+    pending = S.pending_reset_requests(db)
+    requests = []
+    if pending:
+        marks = ",".join("?" * len(pending))
+        for u in db.execute(f"""SELECT u.id, u.emp_no, u.name, d.name AS dept_name FROM user u
+                                LEFT JOIN department d ON d.id=u.department_id
+                                WHERE u.company_id=? AND u.emp_no IN ({marks}) ORDER BY u.emp_no""",
+                            (_cid(), *pending)).fetchall():
+            requests.append({**dict(u), "at": pending[u["emp_no"]]})
     return render_template("admin/users.html", rows=rows, pager=pager, q=q, dept=dept, state=state,
-                           departments=_departments(), now=now_str())
+                           departments=_departments(), now=now_str(), reset_requests=requests,
+                           pending_emp=set(pending))
 
 
 @bp.route("/users/new", methods=["GET", "POST"])
@@ -309,6 +320,24 @@ def user_reset_pw(user_id):
     flash(f"{u['name']}님의 비밀번호를 초기 비밀번호({current_app.config['INITIAL_PASSWORD']})로 "
           "초기화했습니다. 다음 로그인 때 변경해야 합니다.", "success")
     return redirect(request.referrer or url_for("admin.users"))
+
+
+@bp.get("/reset-requests.json")
+def reset_requests_feed():
+    """오른쪽 아래 팝업 알림이 30초마다 불러가는 '비밀번호 초기화 요청' 목록."""
+    items = []
+    for r in S.reset_request_list(get_db()):
+        items.append({
+            "key": f"{r['emp_no']}|{r['at']}", "user_id": r["id"], "emp_no": r["emp_no"],
+            "name": r["name"], "company": r["company_name"] or "", "dept": r["dept_name"] or "",
+            "at": r["at"],
+            "view_url": url_for("admin.switch_company", cid=r["company_id"],
+                                next=url_for("admin.users", q=r["emp_no"])),
+            "reset_url": url_for("admin.user_reset_pw", user_id=r["id"]),
+        })
+    resp = jsonify({"items": items})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @bp.post("/users/<int:user_id>/unlock")

@@ -7,6 +7,22 @@
   <a class="btn primary" href="{{ url_for('admin.user_new') }}">+ 조직원 등록</a>
 </div>
 
+{% if reset_requests %}
+<section class="card returned-alert">
+  <h2>비밀번호 초기화 요청 {{ reset_requests|length }}건</h2>
+  <p class="muted small">직원이 로그인 화면의 '비밀번호 찾기'로 보낸 요청입니다. 전화·메신저 등으로 본인인지 확인한 뒤 초기화해 주세요. 초기화하면 초기 비밀번호로 로그인하고 새 비밀번호로 바꾸게 됩니다.</p>
+  <ul>
+  {% for r in reset_requests %}
+    <li><strong>{{ r.name }}</strong> <span class="muted small">{{ r.emp_no }} · {{ r.dept_name or '-' }} · 요청 {{ r.at }}</span>
+      <form method="post" class="inline" action="{{ url_for('admin.user_reset_pw', user_id=r.id) }}"
+            onsubmit='return confirm({{ (r.name ~ "님 본인 확인을 마쳤나요? 초기 비밀번호로 초기화합니다.")|tojson }})'>
+        {{ csrf() }}<button class="btn small primary">본인 확인 후 초기화</button>
+      </form></li>
+  {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 <form class="filters" method="get">
   <input name="q" value="{{ q }}" placeholder="이름 또는 사번">
   <select name="dept">
@@ -38,6 +54,7 @@
           {% elif u.locked_until and u.locked_until > now %}<span class="st st-rejected">잠김</span>
           {% elif u.must_change_pw %}<span class="st st-supplement">비밀번호 미변경</span>
           {% else %}<span class="st st-approved">정상</span>{% endif %}
+          {% if u.emp_no in pending_emp %}<span class="st st-supplement">초기화 요청</span>{% endif %}
         </td>
         <td class="row-actions">
           <a class="small" href="{{ url_for('admin.user_edit', user_id=u.id) }}">수정</a>

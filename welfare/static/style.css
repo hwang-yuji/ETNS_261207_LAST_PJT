@@ -12,8 +12,12 @@
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
-/* 글씨체: 모든 글자를 프리텐다드로 (입력칸·버튼·표·코드 포함) */
-:root { --font: "Pretendard Variable", "Pretendard", -apple-system, "Malgun Gothic", system-ui, sans-serif; }
+/* 글씨체: 프리텐다드만 사용 (사이트 안에 글꼴 파일을 직접 넣어 외부 연결 없이도 항상 같은 글씨체) */
+@font-face { font-family: "Pretendard Variable"; font-style: normal; font-weight: 45 920; font-display: swap;
+  src: url("fonts/PretendardVariable.woff2") format("woff2-variations"), url("fonts/PretendardVariable.woff2") format("woff2"); }
+:root { --font: "Pretendard Variable", sans-serif; }
+*, *::before, *::after { font-family: inherit; }
+html { font-family: var(--font); }
 body, button, input, select, textarea, table, code, pre, kbd, samp, dialog { font-family: var(--font); }
 body { margin: 0; background: var(--bg); color: var(--text);
   font: 15px/1.6 var(--font);
@@ -439,3 +443,21 @@ a.flow-step:hover { border-color: #2563eb; }
 .demo-row p { margin: 4px 0; }
 .demo-row .check-state { margin-left: 6px; }
 .demo-row .btn { white-space: nowrap; }
+/* 비밀번호 찾기 안내 단계 */
+.steps-list { padding-left: 20px; line-height: 1.7; margin: 14px 0 18px; }
+/* 관리자 오른쪽 아래 팝업 알림 (비밀번호 초기화 요청) */
+.toast-stack { position: fixed; right: 20px; bottom: 20px; z-index: 1000; display: flex; flex-direction: column;
+  gap: 10px; width: 320px; max-width: calc(100vw - 40px); max-height: calc(100vh - 40px); overflow-y: auto; }
+.toast { background: var(--card); border: 1px solid var(--line-strong); border-left: 4px solid var(--primary);
+  border-radius: var(--radius-s); box-shadow: 0 8px 28px rgba(17, 17, 26, .16); padding: 12px 14px 14px;
+  animation: toast-in .25s ease-out; transition: opacity .2s, transform .2s; }
+.toast.leaving { opacity: 0; transform: translateX(16px); }
+.toast-head { display: flex; justify-content: space-between; align-items: center; color: var(--primary-d); font-size: .85rem; }
+.toast-x { border: 0; background: none; font-size: 1.25rem; line-height: 1; color: var(--soft); cursor: pointer; padding: 0 2px; }
+.toast-x:hover { color: var(--text); }
+.toast-who { margin: 6px 0 2px; font-weight: 700; font-size: 1rem; }
+.toast-sub { margin: 0; color: var(--muted); font-size: .8rem; }
+.toast-actions { display: flex; gap: 8px; margin-top: 10px; }
+.toast-actions form { margin: 0; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@media print { .toast-stack { display: none; } }
