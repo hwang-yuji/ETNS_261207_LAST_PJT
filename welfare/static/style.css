@@ -461,3 +461,6 @@ a.flow-step:hover { border-color: #2563eb; }
 .toast-actions form { margin: 0; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @media print { .toast-stack { display: none; } }
+/* 한글이 단어 중간(예: "반송합 / 니다")에서 끊기지 않게 단어 단위로 줄바꿈 */
+.login-hero, .login, .page-head, .card p, .card li, .flash, .faq-bot, .toast { word-break: keep-all; overflow-wrap: break-word; }
+.nowrap { white-space: nowrap; }
