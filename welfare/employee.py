@@ -128,8 +128,8 @@ def _save_application(app_row=None):
         else:
             form["partner_id"] = partner["id"]
 
+    policy = None
     if form["app_type"] == "EVENT":
-        policy = None
         if form["policy_id"]:
             policy = db.execute("SELECT * FROM event_policy WHERE id=? AND is_active=1 AND company_id=?",
                                 (form["policy_id"], g.user["company_id"])).fetchone()
@@ -250,7 +250,9 @@ def _save_application(app_row=None):
         S.notify_admins(db, f"{g.user['name']}님의 신청 {'재제출' if resubmit else '접수'} (신청번호 {app_id})",
                         url_for("admin.application_detail", app_id=app_id))
         audit("APP_RESUBMIT" if resubmit else "APP_SUBMIT", f"application:{app_id}", commit=False)
-        flash("신청을 제출했습니다. 관리자 검토 후 결과를 알려드립니다.", "success")
+        label = S.submit_label(policy) if policy is not None else "복리후생"
+        flash(f"{label} 신청{' 재제출' if resubmit else ''} 접수가 완료되었습니다. (신청번호 {app_id}) "
+              "담당자 검토 후 결과를 알려드립니다.", "success")
     else:
         flash("임시저장했습니다.", "success")
     db.commit()

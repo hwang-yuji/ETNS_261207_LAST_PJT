@@ -51,10 +51,10 @@
     <span class="muted small">{{ (f.size_bytes / 1024)|round(1) }}KB · 보기 전용</span>
     {% if f.ocr_status == 'CLEAN' %}<span class="check-state ok">자동 판독 통과</span>{% endif %}
     {% if delete_app %}
-    <form method="post" class="inline" action="{{ url_for('employee.attachment_delete', app_id=delete_app, att_id=f.id) }}"
-          onsubmit="return confirm('이 파일을 삭제할까요?')">
-      {{ csrf() }}<button class="link danger small">삭제</button>
-    </form>
+    {# 신청서 form 안에 있으므로 form을 겹치지 않고 formaction 버튼으로 보낸다 (겹치면 제출 버튼이 form 밖으로 밀려 재제출이 안 됨) #}
+    <button class="link danger small" formaction="{{ url_for('employee.attachment_delete', app_id=delete_app, att_id=f.id) }}"
+            formmethod="post" formenctype="application/x-www-form-urlencoded" formnovalidate
+            onclick="return confirm('이 파일을 삭제할까요?')">삭제</button>
     {% endif %}
     {% if purge_app %}
     <form method="post" class="inline" action="{{ url_for('admin.attachment_purge', app_id=purge_app, att_id=f.id) }}"
@@ -146,3 +146,33 @@
 <p class="muted">등록된 규정 항목이 없습니다. 인사 담당자에게 문의하세요.</p>
 {% endif %}
 {%- endmacro %}
+
+
+{# 신청 진행 단계: 임시저장 → 제출됨 → 검토중 → 승인/반려, 검토중 → 보완요청(반송) → 다시 제출됨 #}
+{% macro status_flow(current=None, status_counts=None, link=False, scope='company') %}
+{% set steps = {'DRAFT': '임시저장', 'SUBMITTED': '제출됨', 'REVIEWING': '검토중', 'SUPPLEMENT': '보완요청(반송)', 'APPROVED': '승인', 'REJECTED': '반려'} %}
+{% set tips = {'DRAFT': '직원이 작성 중 · 관리자에게 아직 안 보임', 'SUBMITTED': '직원이 제출 · 담당자 확인 전', 'REVIEWING': '담당자가 규정·증빙 확인 중', 'SUPPLEMENT': '서류 보완 필요 · 직원에게 돌려보냄', 'APPROVED': '지원 확정(지급)', 'REJECTED': '지원 대상 아님(종료)'} %}
+{% macro step(k) %}<{{ 'a' if link and k != 'DRAFT' else 'span' }} class="flow-step s-{{ k|lower }}{{ ' on' if current == k }}" title="{{ tips[k] }}"{% if link and k != 'DRAFT' %} href="?status={{ k }}&scope={{ scope }}"{% endif %}>
+  <b>{{ steps[k] }}</b>{% if status_counts is not none and k != 'DRAFT' %} <span class="n">{{ status_counts.get(k, 0) }}건</span>{% endif %}
+  <small>{{ tips[k] }}</small></{{ 'a' if link and k != 'DRAFT' else 'span' }}>{% endmacro %}
+<div class="status-flow card">
+  <div class="flow-title">신청 진행 단계{% if current %} <span class="muted small">· 이 신청은 지금 <strong>{{ steps.get(current, current) }}</strong> 단계입니다</span>{% elif link %} <span class="muted small">· 단계를 누르면 그 상태만 봅니다</span>{% endif %}</div>
+  <div class="flow-row">
+    {{ step('DRAFT') }}<span class="arrow">→</span>{{ step('SUBMITTED') }}<span class="arrow">→</span>{{ step('REVIEWING') }}<span class="arrow">→</span>
+    <span class="flow-split">{{ step('APPROVED') }}{{ step('REJECTED') }}</span>
+  </div>
+  <div class="flow-row back">
+    <span class="arrow">↳ 검토중에서 서류가 부족하면</span>{{ step('SUPPLEMENT') }}<span class="arrow">→ 직원이 고쳐 다시 제출하면 '제출됨'으로 돌아갑니다 (재제출 표시)</span>
+  </div>
+</div>
+{% endmacro %}
+
+{# 예전에 반송됐다가 다시 들어온 신청 표시 #}
+{% macro return_note(a, history) %}
+{% if history %}
+<div class="return-note">
+  <span class="tag warn">{{ '재제출' if a.status in ('SUBMITTED', 'REVIEWING') else '반송 이력' }} · 반송 {{ history|length }}회</span>
+  <div class="small" title="{{ history[-1].reason }}">최근 반송 사유: {{ history[-1].reason|truncate(60) }}</div>
+</div>
+{% endif %}
+{% endmacro %}

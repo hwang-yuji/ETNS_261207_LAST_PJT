@@ -20,6 +20,8 @@
 <form method="post" enctype="multipart/form-data" class="card form" id="apply-form"
       data-check-url="{{ url_for('employee.apply_check') }}" data-app-id="{{ app.id if app else 0 }}">
   {{ csrf() }}
+  {# 입력칸에서 Enter를 누르면 맨 앞 버튼이 눌린다: 파일 '삭제'가 아니라 임시저장이 되도록 #}
+  <button type="submit" name="action" value="draft" hidden tabindex="-1" aria-hidden="true"></button>
   <input type="hidden" name="app_type" value="EVENT">
   <input type="hidden" name="benefit_type" value="{{ form.benefit_type or '' }}">
 

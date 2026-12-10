@@ -89,7 +89,8 @@ def companies():
                   (SELECT COUNT(*) FROM application a JOIN user u ON u.id=a.user_id
                     WHERE u.company_id=c.id AND a.status IN ('SUBMITTED','REVIEWING')) AS pending
            FROM company c ORDER BY c.id""").fetchall()
-    return render_template("admin/companies.html", rows=rows)
+    return render_template("admin/companies.html", rows=rows,
+                           contacts={c["id"]: S.hr_contact(db, c["id"]) for c in rows})
 
 
 @bp.post("/companies/<int:cid>/update")
@@ -107,6 +108,23 @@ def company_update(cid):
         db.execute("UPDATE company SET name=? WHERE id=?", (name, cid))
         audit("COMPANY_UPDATE", old["name"], f"{old['name']} → {name}")
         flash("회사명을 바꿨습니다.", "success")
+    return redirect(url_for("admin.companies"))
+
+
+@bp.post("/companies/<int:cid>/contact")
+def company_contact(cid):
+    db = get_db()
+    company = db.execute("SELECT name FROM company WHERE id=?", (cid,)).fetchone()
+    if company is None:
+        abort(404)
+    name = request.form.get("contact_name", "").strip()[:30]
+    phone = request.form.get("contact_phone", "").strip()[:30]
+    if phone and not re.fullmatch(r"[0-9+\-() ]{4,30}", phone):
+        flash("전화번호는 숫자와 - 만 써 주세요. (예: 02-1234-5678)", "error")
+        return redirect(url_for("admin.companies"))
+    S.set_hr_contact(db, cid, name, phone)
+    audit("COMPANY_CONTACT", company["name"], f"{name} {phone}".strip() or "(지움)")
+    flash(f"{company['name']} 복리후생 담당자 연락처를 " + ("저장했습니다." if name or phone else "지웠습니다."), "success")
     return redirect(url_for("admin.companies"))
 
 
@@ -615,7 +633,12 @@ def applications():
         if not groups or groups[-1][0] != name:
             groups.append((name, []))
         groups[-1][1].append(r)
+    db = get_db()
+    count_sql = ("SELECT a.status, COUNT(*) AS n FROM application a JOIN user u ON u.id=a.user_id"
+                 " WHERE a.app_type='EVENT'" + (" AND u.company_id=?" if scope == "company" else "") + " GROUP BY a.status")
+    status_counts = {r["status"]: r["n"] for r in db.execute(count_sql, (_cid(),) if scope == "company" else ())}
     return render_template("admin/applications.html", rows=rows, groups=groups, pager=pager, status=status,
+                           returns=S.return_history(db, [r["id"] for r in rows]), status_counts=status_counts,
                            dept=dept, date_from=date_from, date_to=date_to, sort=sort, group=group, scope=scope,
                            sorts=APP_SORTS, group_options=APP_GROUPS, departments=_departments())
 
@@ -672,6 +695,7 @@ def application_detail(app_id):
                            decidable=row["status"] in S.DECIDABLE_STATUSES,
                            return_reasons=G.reason_options(row["required_docs"], usage["limit"], deadline),
                            returned=S.returned_files(db, app_id), ocr_enabled=O.enabled(),
+                           return_hist=S.return_history(db, [app_id]).get(app_id, []),
                            draft=G.review_draft(row, usage, history, live, deadline, rules)
                            if row["app_type"] == "EVENT" else None)
 

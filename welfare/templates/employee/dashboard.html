@@ -3,6 +3,23 @@
 {% block content %}
 {% set affiliation = [g.user.company_name, g.user.dept_name]|select|join(' ') %}
 <h1>{% if affiliation %}{{ affiliation }} 소속 {% endif %}{{ g.user.name }}님, 안녕하세요</h1>
+{% set returned_apps = ongoing|selectattr('status', 'equalto', 'SUPPLEMENT')|list %}
+{% if returned_apps %}
+<section class="card returned-alert">
+  <h2>반송된 신청이 {{ returned_apps|length }}건 있습니다</h2>
+  <p class="muted small">담당자가 보완을 요청해 돌려보낸 신청입니다. 아래 사유를 확인하고 서류를 고쳐 다시 제출해 주세요.</p>
+  <ul>
+  {% for a in returned_apps %}
+    <li>
+      <div><strong>신청번호 {{ a.id }} · {{ a|app_title }}</strong>{% if a.event_date %} <span class="muted small">발생일 {{ a.event_date }}</span>{% endif %}</div>
+      <div class="reason"><span class="tag">반송 사유</span> {{ a.reject_reason or '사유가 적혀 있지 않습니다. 담당자에게 문의해 주세요.' }}</div>
+      <a class="btn small primary" href="{{ url_for('employee.application_edit', app_id=a.id) }}">고쳐서 다시 제출</a>
+      <a class="btn small" href="{{ url_for('employee.application_detail', app_id=a.id) }}">자세히 보기</a>
+    </li>
+  {% endfor %}
+  </ul>
+</section>
+{% endif %}
 <div class="stats">
   <div class="stat"><span>올해 지원받은 금액</span><strong>{{ event_usage.approved|won }}원</strong></div>
   <div class="stat"><span>올해 남은 지원 한도</span><strong>{{ event_usage.remaining|won }}원</strong></div>

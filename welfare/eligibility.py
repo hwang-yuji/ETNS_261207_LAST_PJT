@@ -18,6 +18,7 @@ from datetime import date
 from . import regulations as R
 
 COUNTED = ("APPROVED", "SUBMITTED", "REVIEWING", "SUPPLEMENT")    # 지급됐거나 심사 중
+IN_PROGRESS = ("SUBMITTED", "REVIEWING", "SUPPLEMENT")              # 아직 처리 중 (같은 내용 재신청 막음)
 _STATUS = {"APPROVED": "지급", "SUBMITTED": "심사 중", "REVIEWING": "심사 중", "SUPPLEMENT": "보완 중"}
 
 
@@ -52,6 +53,11 @@ def _prior(db, user_id, rule, exclude_app_id, **match):
         sql += f" AND a.{col}=?"
         params.append(value)
     return db.execute(sql + " ORDER BY a.id", params).fetchall()
+
+
+def _pending_msg(who, rule, rows):
+    return (f"{who} '{rule['category']}' 신청이 이미 접수되어 처리 중입니다: {_refs(rows)}. "
+            "같은 내용으로 다시 신청할 수 없습니다. 결과를 기다리시거나, 고칠 내용이 있으면 그 신청을 열어 수정·취소해 주세요.")
 
 
 def _refs(rows):
@@ -105,7 +111,10 @@ def check(db, user, rule, relation, beneficiary_id=None, partner_id=None, event_
         else:
             same = _prior(db, user["id"], rule, exclude_app_id, partner_id=partner_id)
             other = [r for r in _prior(db, user["id"], rule, exclude_app_id) if r["partner_id"] != partner_id]
-            if same:
+            pending = [r for r in same if r["status"] in IN_PROGRESS]
+            if pending:
+                add("duplicate", "중복 지원", "block", _pending_msg("같은 배우자와의 결혼", rule, pending))
+            elif same:
                 add("duplicate", "중복 지원", "block",
                     f"같은 배우자와의 결혼으로 이미 신청·지원받은 내역이 있습니다: {_refs(same)}")
             elif other:
@@ -119,7 +128,10 @@ def check(db, user, rule, relation, beneficiary_id=None, partner_id=None, event_
         limit = rule["max_count"]
         same_day = [r for r in prior if ev and r["event_date"] == ev.isoformat()]
         who = "같은 대상자" if beneficiary_id else "본인"
-        if limit and len(prior) >= limit:
+        pending = [r for r in prior if r["status"] in IN_PROGRESS]
+        if pending:
+            add("duplicate", "중복 지원", "block", _pending_msg(f"{who}에 대한", rule, pending))
+        elif limit and len(prior) >= limit:
             add("duplicate", "중복 지원", "block",
                 f"{who} 기준 '{rule['category']}' 지원은 {limit}회까지입니다. 이미 {len(prior)}건: {_refs(prior)}")
         elif same_day:

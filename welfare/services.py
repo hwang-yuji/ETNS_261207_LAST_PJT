@@ -55,6 +55,47 @@ def app_title(row):
     return f"복지포인트 · {row['welfare_item'] or ''}"
 
 
+# 신청이 지나가는 단계 (관리자·직원 화면의 진행 단계 표시)
+STATUS_FLOW = [
+    ("DRAFT", "임시저장", "직원이 작성 중 (아직 관리자에게 안 보임)"),
+    ("SUBMITTED", "제출됨", "직원이 제출, 담당자 확인 전"),
+    ("REVIEWING", "검토중", "담당자가 규정·증빙 확인 중"),
+    ("SUPPLEMENT", "보완요청(반송)", "서류 보완이 필요해 직원에게 돌려보냄 → 고쳐서 다시 제출하면 '제출됨'"),
+    ("APPROVED", "승인", "지원 확정 (지급)"),
+    ("REJECTED", "반려", "지원 대상이 아님 (종료)"),
+]
+RETURN_ACTIONS = ("APP_SUPPLEMENT", "APP_AUTO_RETURN")
+
+
+def submit_label(row):
+    """'경조사(본인 결혼)'처럼 접수 안내에 쓰는 신청 이름."""
+    kind = row["benefit_type"] or "복리후생"
+    if not row["category"]:
+        return kind
+    return f"{kind}({row['target']} {row['category']})" if row["target"] else f"{kind}({row['category']})"
+
+
+def return_history(db, app_ids):
+    """신청번호별 반송(보완요청) 이력 [{at, reason}] — 감사 로그에서 찾는다 (오래된 순)."""
+    ids = [int(i) for i in app_ids if i]
+    if not ids:
+        return {}
+    marks = ",".join("?" * len(ids))
+    rows = db.execute(
+        f"""SELECT target, action, detail, created_at FROM audit_log
+            WHERE action IN ({",".join("?" * len(RETURN_ACTIONS))}) AND target IN ({marks})
+            ORDER BY id""",
+        (*RETURN_ACTIONS, *[f"application:{i}" for i in ids])).fetchall()
+    out = {}
+    for r in rows:
+        reason = r["detail"] or ""
+        if r["action"] == "APP_AUTO_RETURN":
+            reason = f"[자동 반송] {reason}: 주민등록번호 뒷자리가 가려지지 않은 서류"
+        out.setdefault(int(r["target"].split(":")[1]), []).append(
+            {"at": str(r["created_at"] or "")[:16], "reason": reason})
+    return out
+
+
 # ---------------------------------------------------------------- 포인트
 def balance(db, user_id):
     return db.execute(
@@ -91,6 +132,24 @@ def event_limit(db, company_id):
     """회사별 직원 1인당 연간 경조사 총 지원가능 금액. 회사 설정이 없으면 공통 설정 → 기본값."""
     value = get_setting(db, limit_key(company_id)) or get_setting(db, "EVENT_ANNUAL_LIMIT")
     return parse_int(value, current_app.config["DEFAULT_EVENT_ANNUAL_LIMIT"])
+
+
+def contact_key(company_id):
+    return f"HR_CONTACT:{company_id}"
+
+
+def hr_contact(db, company_id):
+    """회사별 복리후생 담당자 이름·연락처 (설정 표에 '이름|연락처'로 저장). 없으면 None."""
+    if not company_id:
+        return None
+    name, _, phone = (get_setting(db, contact_key(company_id)) or "").partition("|")
+    if not (name.strip() or phone.strip()):
+        return None
+    return {"name": name.strip(), "phone": phone.strip()}
+
+
+def set_hr_contact(db, company_id, name, phone):
+    set_setting(db, contact_key(company_id), f"{name.strip()[:30]}|{phone.strip()[:30]}")
 
 
 def user_company(db, user_id):

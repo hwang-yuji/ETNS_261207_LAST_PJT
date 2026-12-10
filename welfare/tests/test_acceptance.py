@@ -1142,3 +1142,59 @@ class BenefitTypeTest(Base):
         self.assertIn("실비 · 한도 500,000원", page)
         c, _ = self.employee_client("B103")
         self.assertIn("이사비", c.get("/apply/new?type=주거·생활").get_data(as_text=True))
+
+
+class ReturnAndNoticeTest(Base):
+    """반송 이력·재제출 표시, 같은 내용 중복 접수 차단, 접수 완료 문구, 담당자 연락처."""
+
+    def test_submit_message_names_the_application(self):
+        c, _ = self.employee_client("N001")
+        r = self.apply_event(c, policy_id=1)
+        self.assertEqual(r.status_code, 302)
+        page = c.get(r.headers["Location"]).get_data(as_text=True)
+        self.assertIn("신청 접수가 완료되었습니다", page)
+        self.assertRegex(page, r"\S+\([^)]*\) 신청 접수가 완료되었습니다")
+
+    def test_same_application_in_progress_is_blocked(self):
+        c, _ = self.employee_client("N002")
+        self.apply_event(c, policy_id=1, event_date=date.today() - timedelta(days=3))
+        first = self.last_app_id()
+        r = self.apply_event(c, policy_id=1, event_date=date.today() - timedelta(days=1))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("이미 접수되어 처리 중", r.get_data(as_text=True))
+        self.assertIn(f"신청번호 {first}", r.get_data(as_text=True))
+
+    def test_returned_application_shown_to_employee_and_admin(self):
+        c, _ = self.employee_client("N003")
+        self.apply_event(c, policy_id=1)
+        app_id = self.last_app_id()
+        self.post(self.admin, f"/admin/applications/{app_id}/decide",
+                  {"decision": "supplement", "reason": "혼인관계증명서를 추가해 주세요"})
+        home = c.get("/").get_data(as_text=True)
+        self.assertIn("반송된 신청이 1건 있습니다", home)
+        self.assertIn("혼인관계증명서를 추가해 주세요", home)
+        r = self.post(c, f"/apply/{app_id}/edit",
+                      {"app_type": "EVENT", "beneficiary": "self", "partner": str(self.spouse_of(self._uids[id(c)])),
+                       "policy_id": "1", "event_date": date.today().isoformat(),
+                       "action": "submit", "files": [(io.BytesIO(PDF), "추가.pdf")]},
+                      content_type="multipart/form-data")
+        self.assertEqual(r.status_code, 302)
+        self.assertNotIn("반송된 신청이", c.get("/").get_data(as_text=True))
+        listing = self.admin.get("/admin/applications").get_data(as_text=True)
+        self.assertIn("재제출 · 반송 1회", listing)
+        self.assertIn("신청 진행 단계", listing)
+        detail = self.admin.get(f"/admin/applications/{app_id}").get_data(as_text=True)
+        self.assertIn("반송됐다가 다시 제출된 신청입니다", detail)
+        self.assertIn("혼인관계증명서를 추가해 주세요", detail)
+
+    def test_hr_contact_shown_next_to_faq(self):
+        c, _ = self.employee_client("N004")
+        with self.db() as conn:
+            cid = conn.execute("SELECT company_id FROM user WHERE emp_no='N004'").fetchone()[0]
+        self.post(self.admin, f"/admin/companies/{cid}/contact",
+                  {"contact_name": "김복지 매니저", "contact_phone": "02-1234-5678"})
+        page = c.get("/").get_data(as_text=True)
+        self.assertIn("김복지 매니저", page)
+        self.assertIn("02-1234-5678", page)
+        self.post(self.admin, f"/admin/companies/{cid}/contact", {"contact_name": "x", "contact_phone": "abc"})
+        self.assertIn("02-1234-5678", c.get("/").get_data(as_text=True))

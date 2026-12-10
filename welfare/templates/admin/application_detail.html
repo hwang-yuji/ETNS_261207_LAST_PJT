@@ -1,11 +1,21 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf, attachment_list, returned_list, status_badge, limit_box %}
+{% from "_macros.html" import csrf, attachment_list, returned_list, status_badge, limit_box, status_flow %}
 {% block title %}신청 검토 상세{% endblock %}
 {% block content %}
 <div class="page-head">
   <h1>신청번호 {{ app.id }} {{ status_badge(app.status) }}</h1>
   <a class="btn ghost" href="{{ url_for('admin.applications') }}">목록</a>
 </div>
+{{ status_flow(current=app.status) }}
+{% if return_hist %}
+<section class="card returned-alert">
+  <h2>{{ '반송됐다가 다시 제출된 신청입니다' if app.status in ('SUBMITTED', 'REVIEWING') else '반송 이력' }} <span class="muted small">반송 {{ return_hist|length }}회</span></h2>
+  <ol>
+    {% for h in return_hist %}<li><span class="muted small">{{ h.at }}</span> <span class="tag">반송 사유</span> {{ h.reason }}</li>{% endfor %}
+  </ol>
+  {% if app.status in ('SUBMITTED', 'REVIEWING') %}<p class="muted small">위 사유가 이번 제출에서 고쳐졌는지(빠진 서류가 들어왔는지) 먼저 확인하세요.</p>{% endif %}
+</section>
+{% endif %}
 
 <div class="grid2">
   <section class="card">
@@ -21,7 +31,7 @@
       <dt>사유·내용</dt><dd class="pre">{{ app.reason or '-' }}</dd>
       <dt>제출일</dt><dd>{{ app.submitted_at or '-' }}</dd>
       <dt>처리</dt><dd>{{ app.reviewed_at or '-' }}{% if app.reviewer_name %} ({{ app.reviewer_name }}){% endif %}</dd>
-      {% if app.reject_reason %}<dt>반려·보완 사유</dt><dd class="pre">{{ app.reject_reason }}</dd>{% endif %}
+      {% if app.reject_reason %}<dt>{{ '최근 반송 사유' if app.status in ('SUBMITTED','REVIEWING') else '반려·보완 사유' }}</dt><dd class="pre">{{ app.reject_reason }}</dd>{% endif %}
     </dl>
   </section>
 

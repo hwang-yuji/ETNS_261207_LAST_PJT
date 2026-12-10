@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import status_badge, pagination %}
+{% from "_macros.html" import status_badge, pagination, status_flow, return_note %}
 {% block title %}신청 검토{% endblock %}
 {% block content %}
 <h1>신청 검토 <span class="muted small">{{ '모든 고객사' if scope == 'all' else g.company.name }}</span></h1>
@@ -37,6 +37,7 @@
   <a href="?status={{ status }}&group=status&sort=submitted&scope={{ scope }}" class="{{ 'on' if group == 'status' }}">상태별</a>
   <a href="?status={{ status }}&group=benefit&sort=submitted&scope={{ scope }}" class="{{ 'on' if group == 'benefit' }}">복리후생 종류별</a>
 </p>
+{{ status_flow(status_counts=status_counts, link=True, scope=scope) }}
 <section class="card">
   {% if rows %}
   <table>
@@ -55,7 +56,7 @@
         <td><a href="{{ url_for('admin.application_detail', app_id=a.id) }}">{{ a|app_title }}</a></td>
         <td>{{ a.event_date or '-' }}</td>
         <td class="num">{{ a.amount|won }}</td>
-        <td>{{ status_badge(a.status) }}</td>
+        <td>{{ status_badge(a.status) }}{{ return_note(a, returns.get(a.id)) }}</td>
         <td>{{ (a.submitted_at or '-')[:16] }}</td>
       </tr>
       {% endfor %}

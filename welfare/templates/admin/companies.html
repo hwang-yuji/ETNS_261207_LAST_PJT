@@ -7,18 +7,25 @@
 
 <section class="card">
   <table>
-    <thead><tr><th>회사</th><th class="num">재직 직원</th><th class="num">검토 대기</th><th>등록일</th><th>이름 바꾸기</th></tr></thead>
+    <thead><tr><th>회사</th><th class="num">재직 직원</th><th class="num">검토 대기</th><th>이름 바꾸기</th><th>복리후생 담당자 <span class="muted small">(직원 화면 하단 '자주 묻는 질문' 옆에 표시)</span></th></tr></thead>
     <tbody>
     {% for c in rows %}
       <tr>
         <td><a href="{{ url_for('admin.switch_company', cid=c.id) }}">{{ c.name }}</a></td>
         <td class="num">{{ c.employees }}명</td>
         <td class="num">{{ c.pending }}건</td>
-        <td>{{ (c.created_at or '')[:10] }}</td>
         <td>
           <form method="post" action="{{ url_for('admin.company_update', cid=c.id) }}" class="filters" style="margin:0">
             {{ csrf() }}
             <input name="name" value="{{ c.name }}" maxlength="50" required>
+            <button class="btn small">저장</button>
+          </form>
+        </td>
+        <td>
+          <form method="post" action="{{ url_for('admin.company_contact', cid=c.id) }}" class="filters" style="margin:0">
+            {{ csrf() }}
+            <input name="contact_name" value="{{ contacts[c.id].name if contacts[c.id] }}" maxlength="30" placeholder="이름 (예: 김담당 매니저)" size="14">
+            <input name="contact_phone" value="{{ contacts[c.id].phone if contacts[c.id] }}" maxlength="30" placeholder="전화 (예: 02-1234-5678)" size="13">
             <button class="btn small">저장</button>
           </form>
         </td>

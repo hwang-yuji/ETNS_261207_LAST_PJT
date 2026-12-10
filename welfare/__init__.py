@@ -91,7 +91,8 @@ def create_app(overrides=None):
         company = getattr(g, "company", None)       # 관리자 화면에서 고른 회사
         if user["role"] == "ADMIN" and company is not None:
             pending = g.company_pending.get(company["id"], 0)
-        return {"unread_count": unread, "pending_count": pending}
+        cid = company["id"] if user["role"] == "ADMIN" and company is not None else user["company_id"]
+        return {"unread_count": unread, "pending_count": pending, "hr_contact": S.hr_contact(db, cid)}
 
     def handle_error(err):
         code = getattr(err, "code", 500) or 500
