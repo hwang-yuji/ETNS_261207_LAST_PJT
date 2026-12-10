@@ -35,6 +35,33 @@
   </table>
 </section>
 
+<section class="card demo-card">
+  <h2>시연(데모) 기능 <span class="muted small">발표·시연용 · 실제 외부 프로그램 없이 동작을 보여줍니다</span></h2>
+  <div class="demo-row">
+    <div>
+      <strong>① 증빙서류 주민번호 자동 반송</strong>
+      {% if real_ocr %}<span class="check-state ok">실제 OCR 연결됨</span>{% elif demo_ocr %}<span class="check-state ok">시연용 판독 켜짐</span>{% else %}<span class="muted small">꺼짐 (담당자가 눈으로 확인)</span>{% endif %}
+      <p class="muted small">시연용 판독기는 그림을 읽는 진짜 OCR이 아니라, <b>글자가 들어 있는 PDF</b>에서 가려지지 않은 주민번호(000000-0000000)를 찾습니다. 사진·스캔 이미지는 판독하지 않고 담당자 확인으로 넘깁니다.</p>
+      <p class="small">시연용 예시 서류 내려받기:
+        <a href="{{ url_for('static', filename='demo/sample_rrn_visible.pdf') }}" download="가족관계증명서_주민번호노출_예시.pdf">주민번호 노출 PDF (자동 반송됨)</a> ·
+        <a href="{{ url_for('static', filename='demo/sample_rrn_masked.pdf') }}" download="가족관계증명서_뒷자리가림_예시.pdf">뒷자리 가린 PDF (통과)</a></p>
+    </div>
+    {% if not real_ocr %}
+    <form method="post" action="{{ url_for('admin.demo_ocr_update') }}">
+      {{ csrf() }}<input type="hidden" name="on" value="{{ '0' if demo_ocr else '1' }}">
+      <button class="btn {{ '' if demo_ocr else 'primary' }}">{{ '끄기' if demo_ocr else '켜기' }}</button>
+    </form>
+    {% endif %}
+  </div>
+  <div class="demo-row">
+    <div>
+      <strong>② 화면 아래 '자주 묻는 질문' 규정 문의</strong>
+      {% if faq_ai %}<span class="check-state ok">AI(Claude) 연결됨</span>{% else %}<span class="check-state ok">규정표 자동 답변 사용 중</span>{% endif %}
+      <p class="muted small">{% if faq_ai %}질문을 Claude가 이 회사 규정표와 FAQ만 근거로 답합니다.{% else %}AI 키가 없어도 질문에서 대상(예: 배우자 숙부)과 항목(예: 조의)을 찾아 <b>이 회사 규정표</b>로 지원 여부·금액·서류를 답합니다. (AI 답변은 Vercel 환경변수 ANTHROPIC_API_KEY를 넣으면 켜집니다)<br>시연 질문 예: "배우자 숙부 조의도 지원되나요?", "외할머니 돌아가시면 얼마 받아요?", "자녀 대학 등록금 지원돼요?"{% endif %}</p>
+    </div>
+  </div>
+</section>
+
 <form method="post" class="card form">
   {{ csrf() }}
   <h2>회사 추가</h2>

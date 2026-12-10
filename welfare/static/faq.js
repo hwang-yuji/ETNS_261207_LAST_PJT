@@ -17,7 +17,7 @@
     out.hidden = false;
     out.replaceChildren();
     if (!data.ok) { out.appendChild(el("p", "", data.message || "답을 가져오지 못했습니다.")); return; }
-    out.appendChild(el("span", "faq-src", data.source === "ai" ? "AI 답변 · 규정표와 FAQ 기준" : "FAQ"));
+    out.appendChild(el("span", "faq-src", data.source === "ai" ? "AI 답변 · 규정표와 FAQ 기준" : data.source === "rules" ? "우리 회사 규정표에서 찾은 답" : "FAQ"));
     out.appendChild(el("p", "", data.answer));
     if (data.masked) out.appendChild(el("p", "muted small", "질문에 있던 개인정보는 가린 뒤 처리했습니다."));
     if (data.related && data.related.length) {
@@ -49,7 +49,7 @@
   fetch(box.dataset.suggest, { credentials: "same-origin" })
     .then(function (r) { return r.json(); })
     .then(function (data) {
-      if (data.ai) mode.textContent = "AI 도우미 연결됨";
+      mode.textContent = data.ai ? "AI 도우미 연결됨" : "FAQ · 규정표 답변";
       data.questions.forEach(function (q) {
         var b = el("button", "faq-chip", q);
         b.type = "button";

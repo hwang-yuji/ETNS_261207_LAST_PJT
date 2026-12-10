@@ -83,6 +83,98 @@ def keyword_answers(question, limit=3):
     return [{"q": fq, "a": fa} for _, fq, fa in scored[:limit]]
 
 
+# ---------------------------------------------------------------- 규정표 자동 답변 (AI 없이)
+# 질문 속 말 → 관계 코드. 긴 말부터 찾고, 찾은 자리는 지워서 '배우자 숙부'가 '숙부'로 또 잡히지 않게 한다.
+_REL_WORDS = {
+    "SPOUSE_UNCLE_AUNT": ["배우자숙부", "배우자고모", "배우자이모", "배우자외숙부", "배우자삼촌", "처삼촌", "처숙부",
+                          "처이모", "처고모", "시삼촌", "시숙부", "시고모", "시이모"],
+    "SPOUSE_GRANDPARENT": ["배우자조부모", "배우자할머니", "배우자할아버지", "처조부모", "시조부모", "처할머니",
+                           "처할아버지", "시할머니", "시할아버지"],
+    "SPOUSE_SIBLING": ["배우자형제자매", "배우자형제", "배우자자매", "처남", "처형", "처제", "시누이", "시동생",
+                       "시아주버니", "동서"],
+    "SPOUSE_PARENT": ["배우자부모", "배우자아버지", "배우자어머니", "장인", "장모", "시부모", "시아버지", "시어머니",
+                      "처부모"],
+    "MATERNAL_GRANDPARENT": ["외조부모", "외할머니", "외할아버지", "외조부", "외조모"],
+    "MATERNAL_UNCLE_AUNT": ["외숙부", "외삼촌", "이모", "외숙모"],
+    "GRANDPARENT": ["친조부모", "조부모", "할머니", "할아버지", "조부", "조모"],
+    "UNCLE_AUNT": ["숙부", "삼촌", "고모", "큰아버지", "작은아버지", "백부", "숙모"],
+    "GRANDCHILD": ["손자녀", "손자", "손녀"],
+    "SIBLING": ["형제자매", "형제", "자매", "누나", "언니", "오빠", "남동생", "여동생", "동생"],
+    "PARENT": ["부모님", "부모", "아버지", "어머니", "아빠", "엄마", "부친", "모친"],
+    "CHILD": ["자녀", "아들", "딸", "자식"],
+    "SPOUSE": ["배우자", "아내", "남편", "부인", "와이프"],
+    "SELF": ["본인", "제가", "내가", "저의", "제결혼", "나의"],
+}
+# 질문 속 말 → 규정표 항목 이름에 들어 있는 말
+_ITEM_WORDS = {
+    "조의": ["조의", "조사", "부고", "장례", "돌아가", "별세", "사망", "상을당", "부의"],
+    "결혼": ["결혼", "혼인", "결혼식", "예식", "재혼"],
+    "출산": ["출산", "출생", "아기", "애기", "태어"],
+    "회갑": ["회갑", "환갑", "칠순", "고희", "팔순"],
+    "등록금": ["등록금", "학자금", "학비", "대학"],
+    "입원": ["의료비", "입원", "수술", "병원비", "치료비"],
+    "교육": ["자기계발", "교육", "도서", "자격증", "강의", "수강"],
+    "검진": ["건강검진", "검진", "종합검진"],
+}
+
+
+def _find_relation(text):
+    pairs = sorted(((w, code) for code, words in _REL_WORDS.items() for w in words), key=lambda p: -len(p[0]))
+    for word, code in pairs:
+        if word in text:
+            return code, word
+    return None, None
+
+
+def _find_items(text, rules):
+    text = text.replace("경조사", "")          # '경조사' 안의 '조사'를 조의로 잘못 읽지 않게
+    keys = [k for k, words in _ITEM_WORDS.items() if any(w in text for w in words)]
+    return [r for r in rules if any(k in (r["category"] or "") or k in (r["benefit_type"] or "") for k in keys)]
+
+
+def _rule_line(r):
+    cond = ", ".join(r["conditions"])
+    return (f"{r['benefit_type']} '{r['category']}' — 대상 {r['relation_label']}, {r['amount_label']}"
+            + (f", 조건 {cond}" if cond else "") + (f" (근거: {r['article_ref']})" if r["article_ref"] else ""))
+
+
+def rule_answer(question, company_id):
+    """질문에서 대상 관계와 항목을 찾아 이 회사 규정표로 답한다. 찾지 못하면 None.
+
+    AI가 아니라 규정표를 그대로 찾아 읽는 방식이라, 규정표에 있는 내용만 답한다.
+    """
+    if not company_id:
+        return None
+    from .regulations import LABELS
+    text = re.sub(r"\s+", "", question)
+    rules = active_rules(get_db(), company_id)
+    code, _ = _find_relation(text)
+    items = _find_items(text, rules)
+    if not items and not code:
+        return None
+    if code and code != "SELF" and not items and not any(code in r["relation_codes"] for r in rules):
+        return (f"'{LABELS[code]}'은(는) 우리 회사 규정표의 어느 항목에도 지원 대상으로 들어 있지 않습니다. "
+                "규정에 없는 경우는 인사 담당자에게 문의해 주세요.")
+    if code and items:
+        ok = [r for r in items if code in r["relation_codes"]]
+        if ok:
+            r = ok[0]
+            head = f"네, 지원됩니다. '{LABELS[code]}'은(는) {_rule_line(r)}에 해당합니다."
+            docs = f" 필수 증빙은 {r['required_docs']}입니다." if r["required_docs"] else ""
+            return head + docs + " 신청 화면에서 대상자를 고르면 지원 여부를 한 번 더 자동으로 확인합니다."
+        names = ", ".join(f"{r['relation_label']}({r['amount_label']})" for r in items)
+        refs = sorted({r["article_ref"] for r in items if r["article_ref"]})
+        return (f"아니요, 규정상 지원 대상이 아닙니다. '{items[0]['category']}' 지원 대상은 {names}이고, "
+                f"'{LABELS[code]}'은(는) 들어 있지 않습니다." + (f" (근거: {', '.join(refs)})" if refs else "")
+                + " 대상이 아닌 관계를 고르면 신청 화면에서 '지원 대상 아님'으로 표시되고 제출할 수 없습니다.")
+    if items:
+        lines = " / ".join(_rule_line(r) + (f", 필수 증빙 {r['required_docs']}" if r["required_docs"] else "")
+                           for r in items[:4])
+        return f"우리 회사 규정표에서 찾은 항목입니다: {lines}."
+    ok = [r for r in rules if code in r["relation_codes"]]
+    return f"'{LABELS[code]}'이(가) 지원 대상인 항목: " + " / ".join(_rule_line(r) for r in ok[:5]) + "."
+
+
 # ---------------------------------------------------------------- AI 답변
 def ai_enabled():
     if current_app.config.get("FAQ_AI_DISABLED"):
@@ -188,6 +280,11 @@ def ask():
         answer = ai_answer(question, _company_id())
         if answer:
             source = "ai"
+    exact = bool(matches) and matches[0]["q"].replace(" ", "") == question.replace(" ", "")
+    if not answer and not exact and g.user is not None:
+        answer = rule_answer(question, _company_id())
+        if answer:
+            source = "rules"
     if not answer:
         answer = (matches[0]["a"] if matches else
                   "비슷한 질문을 찾지 못했습니다. 다른 말로 물어보시거나 '신청 안내' 화면, 또는 인사 담당자에게 문의해 주세요.")

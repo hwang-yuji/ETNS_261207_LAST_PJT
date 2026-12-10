@@ -8,6 +8,7 @@ from flask import (Blueprint, Response, abort, current_app, flash, g, redirect, 
 from werkzeug.security import generate_password_hash
 
 from . import eligibility as E
+from . import faq as FAQ
 from . import family as F
 from . import guide as G
 from . import ocr as O
@@ -90,7 +91,9 @@ def companies():
                     WHERE u.company_id=c.id AND a.status IN ('SUBMITTED','REVIEWING')) AS pending
            FROM company c ORDER BY c.id""").fetchall()
     return render_template("admin/companies.html", rows=rows,
-                           contacts={c["id"]: S.hr_contact(db, c["id"]) for c in rows})
+                           contacts={c["id"]: S.hr_contact(db, c["id"]) for c in rows},
+                           demo_ocr=O.demo_on(), real_ocr=bool(current_app.config.get("OCR_PROVIDER")),
+                           faq_ai=FAQ.ai_enabled())
 
 
 @bp.post("/companies/<int:cid>/update")
@@ -125,6 +128,16 @@ def company_contact(cid):
     S.set_hr_contact(db, cid, name, phone)
     audit("COMPANY_CONTACT", company["name"], f"{name} {phone}".strip() or "(지움)")
     flash(f"{company['name']} 복리후생 담당자 연락처를 " + ("저장했습니다." if name or phone else "지웠습니다."), "success")
+    return redirect(url_for("admin.companies"))
+
+
+@bp.post("/settings/demo-ocr")
+def demo_ocr_update():
+    on = request.form.get("on") == "1"
+    S.set_setting(get_db(), O.DEMO_SETTING, "1" if on else "0")
+    audit("DEMO_OCR", "주민번호 자동 판독(시연용)", "켬" if on else "끔")
+    flash("시연용 주민번호 자동 판독을 " + ("켰습니다. 직원이 올린 PDF에 가려지지 않은 주민번호가 있으면 자동 반송됩니다."
+                                       if on else "껐습니다."), "success")
     return redirect(url_for("admin.companies"))
 
 

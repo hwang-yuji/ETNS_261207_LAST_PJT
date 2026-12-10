@@ -1198,3 +1198,51 @@ class ReturnAndNoticeTest(Base):
         self.assertIn("02-1234-5678", page)
         self.post(self.admin, f"/admin/companies/{cid}/contact", {"contact_name": "x", "contact_phone": "abc"})
         self.assertIn("02-1234-5678", c.get("/").get_data(as_text=True))
+
+
+class DemoFeatureTest(Base):
+    """시연 기능: 시연용 주민번호 판독기(관리자가 켬), AI 없이 규정표로 답하는 FAQ."""
+
+    def ask(self, client, q):
+        return client.post("/faq/ask", json={"question": q}, headers={"X-CSRF-Token": self.token(client)})
+
+    def test_demo_ocr_auto_returns_pdf_with_visible_rrn(self):
+        root = Path(__file__).resolve().parents[1] / "static" / "demo"
+        visible, masked = (root / "sample_rrn_visible.pdf").read_bytes(), (root / "sample_rrn_masked.pdf").read_bytes()
+        self.app.config["OCR_SCANNER"] = None
+        c, _ = self.employee_client("D001")
+        # 꺼져 있으면 그대로 접수 (담당자가 눈으로 확인)
+        self.apply_event(c, files=[(io.BytesIO(visible), "가족관계.pdf")])
+        with self.db() as conn:
+            self.assertEqual(conn.execute("SELECT status FROM application WHERE id=?",
+                                          (self.last_app_id(),)).fetchone()[0], "SUBMITTED")
+        self.post(c, f"/apply/{self.last_app_id()}/cancel")
+        self.post(self.admin, "/admin/settings/demo-ocr", {"on": "1"})
+        self.assertIn("시연용 판독 켜짐", self.admin.get("/admin/companies").get_data(as_text=True))
+        self.apply_event(c, files=[(io.BytesIO(visible), "가족관계.pdf")])
+        app_id = self.last_app_id()
+        with self.db() as conn:
+            row = conn.execute("SELECT status, reject_reason FROM application WHERE id=?", (app_id,)).fetchone()
+            self.assertEqual(row[0], "SUPPLEMENT")
+            self.assertIn("자동 반송", row[1])
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM attachment WHERE application_id=?",
+                                          (app_id,)).fetchone()[0], 0)
+        # 뒷자리를 가린 PDF는 통과 (반송된 건은 처리 중이라 다른 직원으로)
+        c2, _ = self.employee_client("D003")
+        self.apply_event(c2, files=[(io.BytesIO(masked), "가족관계.pdf")])
+        with self.db() as conn:
+            self.assertEqual(conn.execute("SELECT status FROM application WHERE id=?",
+                                          (self.last_app_id(),)).fetchone()[0], "SUBMITTED")
+
+    def test_rule_answer_without_ai(self):
+        c, _ = self.employee_client("D002")
+        data = self.ask(c, "배우자 숙부 조사도 지원되나요?").get_json()
+        self.assertEqual(data["source"], "rules")
+        self.assertIn("아니요", data["answer"])
+        data = self.ask(c, "아버지 돌아가시면 얼마 받아요?").get_json()
+        self.assertEqual(data["source"], "rules")
+        self.assertIn("네, 지원됩니다", data["answer"])
+        self.assertIn("500,000원", data["answer"])
+        # FAQ 버튼(똑같은 질문)은 FAQ 답을 그대로
+        data = self.ask(c, "주민등록번호가 보이는 서류를 그대로 올려도 되나요?").get_json()
+        self.assertEqual(data["source"], "faq")
