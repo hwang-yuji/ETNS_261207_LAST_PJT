@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% from "_macros.html" import status_badge, csrf, limit_box %}
 {% block content %}
-<h1>{{ g.user.name }}님, 안녕하세요 <span class="muted small">{{ g.user.company_name or '' }}</span></h1>
+{% set affiliation = [g.user.company_name, g.user.dept_name]|select|join(' ') %}
+<h1>{% if affiliation %}{{ affiliation }} 소속 {% endif %}{{ g.user.name }}님, 안녕하세요</h1>
 <div class="stats">
   <div class="stat"><span>올해 지원받은 금액</span><strong>{{ event_usage.approved|won }}원</strong></div>
   <div class="stat"><span>올해 남은 지원 한도</span><strong>{{ event_usage.remaining|won }}원</strong></div>

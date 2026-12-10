@@ -142,6 +142,72 @@ def active_rules(db, company_id):
     return sorted((rule_view(r) for r in rows), key=lambda r: benefit_order(r["benefit_type"]))
 
 
+# ---------------------------------------------------------------- 규정 예시
+# 헷갈리기 쉬운 관계 짝: 규정표에 앞의 관계는 있는데 뒤의 관계가 없으면 '지원 안 되는 예'로 보여 준다.
+LOOKALIKES = [
+    ("UNCLE_AUNT", "SPOUSE_UNCLE_AUNT"), ("UNCLE_AUNT", "MATERNAL_UNCLE_AUNT"),
+    ("PARENT", "SPOUSE_PARENT"), ("GRANDPARENT", "MATERNAL_GRANDPARENT"),
+    ("GRANDPARENT", "SPOUSE_GRANDPARENT"), ("SIBLING", "SPOUSE_SIBLING"),
+]
+
+
+def _won(n):
+    return f"{int(n):,}원"
+
+
+def examples(rules, ok_count=3, no_count=4):
+    """규정표로 '이런 경우 지원돼요 / 안 돼요' 예시를 만든다. [{'ok': bool, 'text': str, 'why': str}, ...]
+    안 되는 예는 헷갈리기 쉬운 관계 → 근속 조건 → 횟수 제한 순으로 보여 준다."""
+    ok, lookalike, tenure, count, seen = [], [], [], [], set()
+    by_category = {}
+    for r in rules:
+        by_category.setdefault(r["category"], set()).update(r["relation_codes"])
+    for r in rules:
+        codes = r["relation_codes"]
+        who = LABELS[codes[0]] if codes else "대상자"
+        if r["is_actual"]:
+            spent = max(10_000, round(int(r["amount"]) * 0.6, -4))
+            ok.append({"ok": True, "text": f"{who} {r['category']} {_won(spent)} 사용",
+                       "why": f"영수증 금액 {_won(spent)} 지원 (한도 {_won(r['amount'])} 안)"})
+        else:
+            ok.append({"ok": True, "text": f"{who} {r['category']}",
+                       "why": f"{_won(r['amount'])} 지원"})
+        for rank, (have, miss) in enumerate(LOOKALIKES):
+            key = (r["category"], miss)
+            if have in codes and miss not in by_category[r["category"]] and key not in seen:
+                seen.add(key)
+                lookalike.append({"ok": False, "rank": rank, "text": f"{LABELS[miss]} {r['category']}",
+                           "why": f"지원 대상 아님 (규정은 '{LABELS[have]}'까지)"})
+        if r["min_tenure_months"]:
+            tenure.append({"ok": False, "text": f"입사 {max(1, int(r['min_tenure_months']) // 2)}개월 차에 {r['category']} 신청",
+                       "why": f"근속 {r['min_tenure_months']}개월 이상만 지원"})
+        if r["max_count"] and not count:
+            count.append({"ok": False, "text": f"같은 대상자로 {r['category']} {int(r['max_count']) + 1}번째 신청",
+                       "why": f"같은 대상자 기준 {r['max_count']}회까지 지원"})
+    lookalike.sort(key=lambda e: e["rank"])         # 가장 헷갈리는 관계(숙부·고모 ↔ 배우자 숙부 등)부터
+    return ok[:ok_count] + (lookalike[:2] + tenure[:1] + count + lookalike[2:])[:no_count]
+
+
+# ---------------------------------------------------------------- 규정 버전
+RULE_CHANGE_ACTIONS = ("POLICY_CREATE", "POLICY_UPDATE", "LIMIT_UPDATE", "REGULATION_UPLOAD")
+
+
+def version_info(db, company_id, company_name):
+    """지금 적용 중인 규정이 언제 것인지: 현재 규정 원문(판·시행일·등록일), 규정표 최종 수정일, 예전 판 이력."""
+    marks = ",".join("?" for _ in RULE_CHANGE_ACTIONS)
+    row = db.execute(
+        f"SELECT MAX(created_at) AS at FROM audit_log WHERE action IN ({marks}) AND target LIKE ?",
+        (*RULE_CHANGE_ACTIONS, f"{company_name}/%")).fetchone()
+    history = db.execute(
+        "SELECT title, version, effective_date, uploaded_at FROM regulation_doc WHERE company_id=? "
+        "AND is_current=0 ORDER BY id DESC LIMIT 5", (company_id,)).fetchall()
+    return {
+        "doc": current_doc(db, company_id),
+        "rules_updated_at": str(row["at"])[:10] if row and row["at"] else None,
+        "history": history,
+    }
+
+
 # ---------------------------------------------------------------- 규정 문서 (원문 PDF)
 def current_doc(db, company_id):
     return db.execute(

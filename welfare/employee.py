@@ -63,6 +63,8 @@ def _form_page(form, app_row=None, attachments=(), status=200):
         "employee/apply_form.html", form=form, app=app_row, attachments=attachments,
         policies=policies, benefit_desc=R.BENEFIT_DESC.get(kind, ""),
         other_types=[t for t, _, _ in R.by_type(all_rules) if t != kind], regulation_doc=R.current_doc(db, g.user["company_id"]),
+        version_info=R.version_info(db, g.user["company_id"], g.user["company_name"]),
+        example_items=R.examples(policies),
         family=F.members_of(db, g.user["id"]), selected_beneficiary=selected,
         selected_partner=form.get("partner") or str(form.get("partner_id") or ""),
         event_usage=S.event_usage(db, g.user["id"], (ev or date.today()).year, exclude),
@@ -477,8 +479,9 @@ def regulations():
     """우리 회사 복리후생 규정표(종류별)와 규정 원문."""
     db = get_db()
     cid = g.user["company_id"]
-    return render_template("employee/regulations.html", groups=R.by_type(R.active_rules(db, cid)),
-                           doc=R.current_doc(db, cid))
+    groups = [(name, desc, items, R.examples(items)) for name, desc, items in R.by_type(R.active_rules(db, cid))]
+    return render_template("employee/regulations.html", groups=groups, doc=R.current_doc(db, cid),
+                           version_info=R.version_info(db, cid, g.user["company_name"]))
 
 
 @bp.route("/regulations/doc/<int:doc_id>")

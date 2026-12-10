@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import rule_table %}
+{% from "_macros.html" import rule_table, rule_version, rule_examples %}
 {% block title %}우리 회사 복리후생 규정{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -11,6 +11,7 @@
 
 <section class="card">
   <h2>규정 원문</h2>
+  {{ rule_version(version_info) }}
   {% if doc %}
   <p><a href="{{ url_for('employee.regulation_doc', doc_id=doc.id) }}" target="_blank" rel="noopener">{{ doc.title }} ↗</a>
      <span class="muted small">{{ doc.version or '' }}{% if doc.effective_date %} · 시행 {{ doc.effective_date }}{% endif %}</span></p>
@@ -19,13 +20,14 @@
   {% endif %}
 </section>
 
-{% for name, desc, items in groups %}
+{% for name, desc, items, ex in groups %}
 <section class="card">
   <div class="page-head">
     <h2>{{ name }} <span class="muted small">{{ desc }}</span></h2>
     <a class="btn small" href="{{ url_for('employee.apply_new', type=name) }}">{{ name }} 신청</a>
   </div>
   {{ rule_table(items) }}
+  {{ rule_examples(ex) }}
 </section>
 {% else %}
 <section class="card">{{ rule_table([]) }}</section>

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf, attachment_list, status_badge, limit_box, rule_table %}
+{% from "_macros.html" import csrf, attachment_list, status_badge, limit_box, rule_table, rule_version, rule_examples %}
 {% block title %}{{ '신청서 수정' if app else (form.benefit_type or '복리후생') ~ ' 신청하기' }}{% endblock %}
 {% block content %}
 <h1>{{ '신청서 수정 (신청번호 ' ~ app.id ~ ')' if app else (form.benefit_type or '복리후생') ~ ' 신청하기' }} {% if app %}{{ status_badge(app.status) }}{% endif %}</h1>
@@ -25,11 +25,13 @@
 
   {{ limit_box(event_usage) }}
   <details class="rule-box">
-    <summary>우리 회사 {{ form.benefit_type or '복리후생' }} 규정 보기 <span class="muted small">(지원 대상 관계·금액·조건·근거 조항)</span></summary>
+    <summary>우리 회사 {{ form.benefit_type or '복리후생' }} 규정 보기 <span class="muted small">(지원 대상 관계·금액·조건·근거 조항·예시)</span></summary>
+    {{ rule_version(version_info) }}
     {% if regulation_doc %}
     <p class="small">규정 원문: <a href="{{ url_for('employee.regulation_doc', doc_id=regulation_doc.id) }}" target="_blank" rel="noopener">{{ regulation_doc.title }} ↗</a></p>
     {% endif %}
     {{ rule_table(policies) }}
+    {{ rule_examples(example_items) }}
     <p class="muted small">표에 없는 관계는 지원 대상이 아닙니다. 횟수 제한이 있는 항목은 같은 대상자로 정해진 횟수까지만 지원됩니다.</p>
   </details>
   <label>지원 항목

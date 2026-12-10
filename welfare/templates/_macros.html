@@ -95,6 +95,38 @@
 {% endif %}
 {%- endmacro %}
 
+{% macro rule_version(v) -%}
+<div class="rule-version">
+  <span class="tag">현재 적용 규정</span>
+  {% if v.doc %}
+    <strong>{{ v.doc.title }}{% if v.doc.version %} · {{ v.doc.version }}{% endif %}</strong>
+    {% if v.doc.effective_date %}<span class="muted small">시행 {{ (v.doc.effective_date|string)[:10] }}</span>{% endif %}
+  {% else %}
+    <strong>회사 규정표</strong> <span class="muted small">(규정 원문 PDF는 아직 등록되지 않았습니다)</span>
+  {% endif %}
+  <span class="muted small">· 규정표 최종 수정 {{ v.rules_updated_at or '처음 등록한 그대로 (수정 이력 없음)' }}</span>
+  {% if v.history %}
+  <div class="muted small">이전 판:
+    {% for h in v.history %}{{ h.title }}{% if h.version %} {{ h.version }}{% endif %}{% if h.effective_date %} (시행 {{ (h.effective_date|string)[:10] }}){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}
+  </div>
+  {% endif %}
+</div>
+{%- endmacro %}
+
+{% macro rule_examples(items) -%}
+{% if items %}
+<div class="rule-examples">
+  <p class="small"><strong>예시로 보기</strong> <span class="muted">(위 규정표를 바탕으로 만든 예시입니다)</span></p>
+  <ul>
+  {% for e in items %}
+    <li class="{{ 'ok' if e.ok else 'no' }}"><span class="mark">{{ '지원' if e.ok else '불가' }}</span>
+      {{ e.text }} <span class="muted">→ {{ e.why }}</span></li>
+  {% endfor %}
+  </ul>
+</div>
+{% endif %}
+{%- endmacro %}
+
 {% macro rule_table(rules) -%}
 {% if rules %}
 <table class="rule-table">

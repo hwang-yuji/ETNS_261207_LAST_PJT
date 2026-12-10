@@ -343,7 +343,11 @@ tr.rule-edit td { padding-top: 0; border-top: 0; }
 tr.rule-edit summary { color: #0066cc; cursor: pointer; }
 .rule-box { margin: 0 0 16px; padding: 10px 14px; border: 1px solid #e5e5ea; border-radius: 10px; }
 .rule-box summary { cursor: pointer; font-weight: 600; }
-.rule-table { margin: 8px 0; }
+.rule-table { margin: 8px 0; font-size: .82rem; }
+.rule-table th, .rule-table td { padding: 10px 8px; }
+.rule-table td.small, .rule-table th { font-size: .78rem; }
+/* 짧은 칸(종류·항목·대상·금액·조건)은 한 줄로, 긴 칸(증빙·근거 조항)만 줄바꿈 */
+.rule-table th, .rule-table td:nth-child(-n+5) { white-space: nowrap; }
 label.check { display: flex; align-items: center; gap: 6px; font-weight: 400; }
 label.check input { width: auto; margin: 0; }
 .rule-check { margin: 0 0 16px; padding: 10px 14px; border-radius: 10px; background: #f5f9ff; border: 1px solid #d6e6ff; }
@@ -391,3 +395,13 @@ tr.group-row th { background: var(--primary-l); text-align: left; font-weight: 7
 .kind-switch { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: -8px 0 14px; }
 .kind-switch .chip { padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--text); background: #fff; }
 .kind-switch .chip:hover { border-color: var(--primary); text-decoration: none; }
+
+/* 규정 보기: 현재 적용 규정 버전과 예시 */
+.rule-version { margin: 10px 0 6px; padding: 10px 12px; background: #fff7f2; border: 1px solid #ffe0cc; border-radius: 8px; line-height: 1.7; }
+.rule-version .tag { display: inline-block; margin-right: 6px; padding: 1px 8px; border-radius: 999px; background: #ff6b1a; color: #fff; font-size: 12px; font-weight: 600; }
+.rule-examples { margin: 10px 0 4px; }
+.rule-examples ul { list-style: none; margin: 6px 0 0; padding: 0; }
+.rule-examples li { margin: 4px 0; font-size: 14px; }
+.rule-examples .mark { display: inline-block; min-width: 38px; margin-right: 6px; padding: 1px 6px; border-radius: 6px; font-size: 12px; font-weight: 700; text-align: center; }
+.rule-examples li.ok .mark { background: #e7f6ec; color: #1a7f3c; }
+.rule-examples li.no .mark { background: #fdecec; color: #c62828; }
